@@ -1220,10 +1220,11 @@
     const parts = s.split('.');
     return Number(parts[0]).toLocaleString('en-US') + (parts[1] ? '.' + parts[1] : '');
   };
-  /* 가격 입력칸용 — 종목 소수 자릿수만큼*/
-  const formatPriceNum = (v) => {
+  /* 가격 입력칸용 — 종목 소수 자릿수만큼 (dec 를 주면 그 종목 기준) */
+  const formatPriceNum = (v, dec) => {
     if (!isFinite(v) || !v) return '';
-    return Number(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: decNow() });
+    const d = dec == null ? decNow() : dec;
+    return Number(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
   };
   const fmtPct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + '%';
   const fmtQty = (v) => {
@@ -2676,11 +2677,17 @@
     renderSymbolSheet();
   }
 
-  function roundPrice(v) {
+  function roundPrice(v, dec) {
     if (!isFinite(v)) return 0;
-    const p = Math.pow(10, decNow());
+    const p = Math.pow(10, dec == null ? decNow() : dec);
     return Math.round(v * p) / p;
   }
+
+  /* 포지션 시트는 지금 보고 있는 종목이 아니라 그 포지션 종목의 자릿수를 쓴다. */
+  const decForPos = (id) => {
+    const p = findPosition(id);
+    return p ? decOfSym(p.symbol) : decNow();
+  };
 
   /* ── symbol / timeframe / views ─────────── */
   function setSymLabels() {
@@ -4988,7 +4995,8 @@
     if (state.closeType === 'limit' && $('cl-price')) {
       const p = closeTarget();
       const mark = p ? (p.mark_price || 0) : 0;
-      if (!num($('cl-price')) && mark) $('cl-price').value = formatPriceNum(roundPrice(mark));
+      const dc = p ? decOfSym(p.symbol) : decNow();
+      if (!num($('cl-price')) && mark) $('cl-price').value = formatPriceNum(roundPrice(mark, dc), dc);
     }
     closePopovers();
     updateClosePanel();
@@ -5041,7 +5049,8 @@
       $('cs-title').textContent = baseOf(p.symbol) + ' ' + (p.side === 'long' ? '롱' : '숏')
         + ' ' + p.leverage + '×';
     }
-    if ($('cs-price')) $('cs-price').value = mark ? formatPriceNum(roundPrice(mark)) : '';
+    const csDec = decOfSym(p.symbol);
+    if ($('cs-price')) $('cs-price').value = mark ? formatPriceNum(roundPrice(mark, csDec), csDec) : '';
     document.querySelectorAll('#cs-ratios .chip').forEach((b) => {
       b.classList.toggle('on', Number(b.dataset.ratio) === 1);
     });
@@ -5200,8 +5209,9 @@
     if ($('ts-entry')) $('ts-entry').textContent = fmtPrice(p.entry_price, p.symbol);
     if ($('ts-mark')) $('ts-mark').textContent = fmtPrice(mark, p.symbol);
     if ($('ts-liq')) $('ts-liq').textContent = fmtPrice(p.liq_price, p.symbol);
-    if ($('ts-tp')) $('ts-tp').value = p.tp_price ? formatPriceNum(roundPrice(p.tp_price)) : '';
-    if ($('ts-sl')) $('ts-sl').value = p.sl_price ? formatPriceNum(roundPrice(p.sl_price)) : '';
+    const tsDec = decOfSym(p.symbol);
+    if ($('ts-tp')) $('ts-tp').value = p.tp_price ? formatPriceNum(roundPrice(p.tp_price, tsDec), tsDec) : '';
+    if ($('ts-sl')) $('ts-sl').value = p.sl_price ? formatPriceNum(roundPrice(p.sl_price, tsDec), tsDec) : '';
     if ($('ts-toast')) $('ts-toast').textContent = '';
     updateTpslSheet();
     if ($('tpsl-sheet')) $('tpsl-sheet').hidden = false;
@@ -5569,9 +5579,10 @@
   on('cl-bbo', 'click', () => {
     const p = closeTarget();
     const mark = p ? (p.mark_price || 0) : 0;
-    if (mark && $('cl-price')) { $('cl-price').value = formatPriceNum(roundPrice(mark)); updateClosePanel(); }
+    const dc = p ? decOfSym(p.symbol) : decNow();
+    if (mark && $('cl-price')) { $('cl-price').value = formatPriceNum(roundPrice(mark, dc), dc); updateClosePanel(); }
   });
-  on('cl-price', 'input', () => { formatPriceInput($('cl-price'), decNow()); updateClosePanel(); });
+  on('cl-price', 'input', () => { formatPriceInput($('cl-price'), decForPos(state.closePosId)); updateClosePanel(); });
   on('cl-submit', 'click', () => submitClose());
 
   /* 하단 탭 */
@@ -5607,18 +5618,19 @@
     if (!p) return;
     const mark = p.mark_price || 0;
     const off = Number(b.dataset.off);
-    if ($('cs-price')) $('cs-price').value = formatPriceNum(roundPrice(mark * (1 + off)));
+    const dc = decOfSym(p.symbol);
+    if ($('cs-price')) $('cs-price').value = formatPriceNum(roundPrice(mark * (1 + off), dc), dc);
     updateSheet();
   });
-  on('cs-price', 'input', () => { formatPriceInput($('cs-price'), decNow()); updateSheet(); });
+  on('cs-price', 'input', () => { formatPriceInput($('cs-price'), decForPos(state.closing && state.closing.id)); updateSheet(); });
 
   /* TP / SL 시트 */
   on('ts-x', 'click', closeTpslSheet);
   on('tpsl-scrim', 'click', closeTpslSheet);
   on('ts-save', 'click', () => saveTpsl(false));
   on('ts-clear', 'click', () => saveTpsl(true));
-  on('ts-tp', 'input', () => { formatPriceInput($('ts-tp'), decNow()); updateTpslSheet(); });
-  on('ts-sl', 'input', () => { formatPriceInput($('ts-sl'), decNow()); updateTpslSheet(); });
+  on('ts-tp', 'input', () => { formatPriceInput($('ts-tp'), decForPos(state.tpslTarget)); updateTpslSheet(); });
+  on('ts-sl', 'input', () => { formatPriceInput($('ts-sl'), decForPos(state.tpslTarget)); updateTpslSheet(); });
 
   const tsChip = (kind) => (e) => {
     const b = e.target.closest('.chip');
@@ -5629,7 +5641,8 @@
     const d = p.side === 'long' ? 1 : -1;
     const s = kind === 'tp' ? d : -d;
     const el = kind === 'tp' ? $('ts-tp') : $('ts-sl');
-    if (el) el.value = formatPriceNum(roundPrice(p.entry_price * (1 + s * mag)));
+    const dc = decOfSym(p.symbol);
+    if (el) el.value = formatPriceNum(roundPrice(p.entry_price * (1 + s * mag), dc), dc);
     updateTpslSheet();
   };
   on('ts-tp-chips', 'click', tsChip('tp'));
