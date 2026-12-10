@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#000000" />
 <title>비트코인 가상매매 · OKX 페이퍼 트레이딩</title>
-<meta name="description" content="OKX 실시간 시세로 BTC·ETH·SOL 무기한 선물을 $10,000 가상 자금으로 연습하는 웹 앱. 설치 없이 브라우저에서 바로 시작." />
+<meta name="description" content="OKX 실시간 시세로 USDT 500여 종목을 $10,000 가상 자금으로 연습하는 페이퍼 트레이딩 웹 앱. 설치 없이 브라우저에서 바로 시작." />
 <style>
   :root {
     color-scheme: dark;
@@ -475,6 +475,49 @@
   .assets .arow b.neg { color: var(--down); }
   .assets .arow.total b { font-size: 15px; letter-spacing: -0.03em; }
 
+  /* ── 종목 선택 시트 (OKX 전체 종목) ───────── */
+  .sym-sheet {
+    height: 84vh; display: flex; flex-direction: column;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .ss-search { position: relative; margin-top: 10px; flex-shrink: 0; }
+  .ss-search input {
+    width: 100%; border: 1px solid var(--line-2); background: var(--input); color: var(--text);
+    border-radius: 10px; padding: 10px 12px 10px 33px; font-size: 13.5px; font-weight: 600;
+    font-family: inherit; outline: none;
+  }
+  .ss-search input::placeholder { color: var(--dim); font-weight: 500; }
+  .ss-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+  .ss-search .mag { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); }
+  .ss-chips { margin-top: 9px; flex-shrink: 0; }
+  .ss-chips .chip { flex: 0 0 auto; padding: 6px 12px; }
+  .ss-list { margin-top: 4px; overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+  .ss-row {
+    display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+    padding: 8px 2px; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .ss-row.on { background: rgba(217, 130, 43, 0.07); }
+  .ss-row:active { background: #1A1D23; }
+  .ss-star {
+    border: 0; background: none; padding: 0; cursor: pointer;
+    font-size: 15px; line-height: 1; color: #3A4048;
+  }
+  .ss-star.on { color: var(--perp); }
+  .ss-main { min-width: 0; }
+  .ss-name {
+    display: flex; align-items: center; gap: 4px; min-width: 0;
+    font-size: 13.5px; font-weight: 800; color: #fff; letter-spacing: -0.01em;
+  }
+  .ss-name .q { font-size: 11px; font-weight: 600; color: var(--sub); }
+  .ss-badge { font-size: 8.5px; font-weight: 800; border-radius: 4px; padding: 1px 4px; letter-spacing: 0; }
+  .ss-badge.perp { background: var(--perp-bg); color: var(--perp); }
+  .ss-badge.pos { background: rgba(46, 189, 133, 0.16); color: var(--up); }
+  .ss-vol { margin-top: 2px; font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--dim); }
+  .ss-right { text-align: right; }
+  .ss-px { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: #E7EAEE; }
+  .ss-chg { margin-top: 2px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; }
+  .ss-empty { padding: 30px 8px; text-align: center; color: var(--dim); font-size: 12px; line-height: 1.6; }
+
   /* ── sheets ──────────────────────────────── */
   .sheet-scrim {
     position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50;
@@ -592,13 +635,6 @@
       </button>
     </div>
 
-    <div class="popover left" id="sym-menu" hidden>
-      <div class="pop-label">선물 · PERP</div>
-      <button type="button" class="pop-item active" data-sym="BTC-USDT">BTC/USDT <small>비트코인</small></button>
-      <button type="button" class="pop-item" data-sym="ETH-USDT">ETH/USDT <small>이더리움</small></button>
-      <button type="button" class="pop-item" data-sym="SOL-USDT">SOL/USDT <small>솔라나</small></button>
-    </div>
-
     <div class="popover right" id="more-menu" hidden>
       <button type="button" class="pop-item" id="menu-refresh">새로고침 <small class="mono" id="menu-sync">OKX</small></button>
       <button type="button" class="pop-item" id="menu-ind">보조지표</button>
@@ -607,7 +643,7 @@
   </header>
 
   <div class="notice">
-    <b>가상매매</b><span>실제 주문·결제 없음 · 시드 $10,000 · 기록은 이 브라우저에만 저장됩니다</span>
+    <b>가상매매</b><span>실제 주문·결제 없음 · OKX USDT 전 종목 · 시드 $10,000 · 기록은 이 브라우저에만</span>
   </div>
 
   <!-- ── chart ───────────────────────────── -->
@@ -989,6 +1025,28 @@
     <div class="toast mini" id="ts-toast"></div>
   </div>
 
+  <!-- ── 종목 선택 (OKX 전체 종목) ─────────── -->
+  <div class="sheet-scrim" id="sym-scrim" hidden></div>
+  <div class="sheet sym-sheet" id="sym-sheet" hidden>
+    <div class="sheet-head">
+      <div class="sheet-title">
+        <b>종목 선택</b>
+        <small id="ss-sub">OKX 종목을 불러오는 중…</small>
+      </div>
+      <button type="button" class="sheet-x" id="ss-x" aria-label="닫기">✕</button>
+    </div>
+    <div class="ss-search">
+      <svg class="mag" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="ss-q" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" placeholder="코인 검색 — DOGE, PEPE, SUI…" />
+    </div>
+    <div class="chips ss-chips" id="ss-chips">
+      <button type="button" class="chip on" data-filter="all">전체</button>
+      <button type="button" class="chip" data-filter="fav">★ 즐겨찾기</button>
+      <button type="button" class="chip" data-filter="pos">보유중</button>
+    </div>
+    <div class="ss-list" id="ss-list"></div>
+  </div>
+
   <!-- ── 시드 초기화 확인 ─────────────────── -->
   <div class="sheet-scrim" id="confirm-scrim" hidden></div>
   <div class="sheet" id="confirm-sheet" hidden>
@@ -1029,6 +1087,22 @@
     'BTC-USDT': { name: '비트코인', base: 'BTC', quote: 'USDT' },
     'ETH-USDT': { name: '이더리움', base: 'ETH', quote: 'USDT' },
     'SOL-USDT': { name: '솔라나', base: 'SOL', quote: 'USDT' }
+  };
+  /* OKX SPOT 전체 -USDT 종목(거래대금순). loadTickers 가 채운다. */
+  const TICKERS = { list: [], map: {}, at: 0, stale: false, loading: false };
+  const SYM_RE = /^[A-Z0-9.\-]+-USDT$/;
+  const isValidSymbol = (s) => SYM_RE.test(String(s || '').trim().toUpperCase());
+  const canonSym = (s) => {
+    const v = String(s || '').trim().toUpperCase();
+    return isValidSymbol(v) ? v : (META.default_symbol || 'BTC-USDT');
+  };
+  const FAV_KEY = 'okx_fav_symbols';
+  const favSet = () => {
+    try {
+      const raw = window.localStorage.getItem(FAV_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
   };
   const baseOf = (sym) => String(sym || '').split('-')[0];
   const quoteOf = (sym) => String(sym || '').split('-')[1] || 'USDT';
@@ -1073,7 +1147,10 @@
     tpslDrag: null,
     tpslHover: null,
     sheetBusy: false,
-    lastPriceDir: null
+    lastPriceDir: null,
+    dec: null,             /* 지금 종목의 가격 소수 자릿수 (OKX price_decimals) */
+    ssFilter: 'all',       /* 종목 시트 칩: all | fav | pos */
+    ssQuery: ''
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1083,21 +1160,44 @@
   const clampLev = (v) => Math.max(1, Math.min(META.max_leverage || 100, Math.round(Number(v) || 1)));
 
   /* ── formatting ─────────────────────────── */
+  /* 가격 소수 자릿수는 종목마다 다르다. OKX ticker 의 last 문자열에서 온
+     price_decimals 를 우선 쓰고, 없으면 가격 크기로 계산한다.
+     ($0.0000036041 PEPE 부터 $48,000 BTC 까지 같은 함수로 출력) */
+  const decOf = (v) => {
+    const a = Math.abs(Number(v) || 0);
+    if (!a) return 2;
+    if (a >= 1000) return 1;
+    if (a >= 100) return 2;
+    if (a >= 1) return 4;
+    if (a >= 0.1) return 5;
+    if (a >= 0.01) return 6;
+    if (a >= 0.001) return 7;
+    return 8;
+  };
+  const decOfSym = (sym) => {
+    const t = TICKERS.map[sym || state.symbol];
+    if (t && t.price_decimals != null) return Math.max(0, Math.min(12, Number(t.price_decimals) || 0));
+    if ((sym || state.symbol) === state.symbol && state.dec != null) return state.dec;
+    return decOf(state.ticker ? state.ticker.price : null);
+  };
+  const decNow = () => (state.dec != null ? state.dec : decOf(state.ticker ? state.ticker.price : null));
   const fmtInt = (v) => (isFinite(v) ? Math.round(v).toLocaleString('en-US') : '—');
-  const pDec = (v) => (Math.abs(v) >= 10000 ? 1 : Math.abs(v) >= 1 ? 2 : 4);
-  const fmtPrice = (v) => {
+  const pDec = (v) => decOf(v);
+  const fmtPrice = (v, sym) => {
     if (v == null || !isFinite(v)) return '—';
-    const d = pDec(v);
+    let d = decOf(v);
+    if (sym && TICKERS.map[sym]) d = Math.max(d, decOfSym(sym));
+    else if (!sym) d = Math.max(d, decNow());
     return '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   };
   const fmtNum = (v, d) => {
     if (v == null || !isFinite(v)) return '—';
-    const dec = d == null ? pDec(v) : d;
+    const dec = d == null ? decNow() : d;
     return Number(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
   };
   const fmtAxis = (v) => {
     if (v == null || !isFinite(v)) return '';
-    const d = Math.abs(v) >= 1000 ? 1 : Math.abs(v) >= 10 ? 2 : 4;
+    const d = Math.min(decNow(), 8);
     return Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   };
   const fmtUsd = (v) => (v != null && isFinite(v)
@@ -1111,7 +1211,7 @@
   const fmtSignedPrice = (v) => {
     if (v == null || !isFinite(v)) return '—';
     const s = v > 0 ? '+' : v < 0 ? '−' : '';
-    const d = pDec(v);
+    const d = decNow();
     return s + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   };
   const formatNum = (v) => {
@@ -1119,6 +1219,11 @@
     const s = String(Math.round(v * 100) / 100);
     const parts = s.split('.');
     return Number(parts[0]).toLocaleString('en-US') + (parts[1] ? '.' + parts[1] : '');
+  };
+  /* 가격 입력칸용 — 종목 소수 자릿수만큼*/
+  const formatPriceNum = (v) => {
+    if (!isFinite(v) || !v) return '';
+    return Number(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: decNow() });
   };
   const fmtPct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + '%';
   const fmtQty = (v) => {
@@ -2456,10 +2561,124 @@
     return list.filter((p) => p.symbol === state.symbol);
   }
 
+  /* ── OKX 전체 종목 시트 ─────────────────── */
+  function symbolRows() {
+    const favs = favSet();
+    const held = {};
+    ((state.pf && state.pf.positions) || []).forEach((p) => {
+      held[p.symbol] = (held[p.symbol] || 0) + 1;
+    });
+    const q = String(state.ssQuery || '').trim().toUpperCase().replace(/[\/\s]/g, '');
+    let rows = TICKERS.list.filter((t) => {
+      if (!q) return true;
+      return String(t.symbol).replace('-', '').indexOf(q) >= 0 || String(t.base || '').indexOf(q) >= 0;
+    });
+    if (state.ssFilter === 'fav') rows = rows.filter((t) => favs.indexOf(t.symbol) >= 0);
+    else if (state.ssFilter === 'pos') rows = rows.filter((t) => held[t.symbol]);
+    return { rows: rows, favs: favs, held: held };
+  }
+
+  function renderSymbolSheet() {
+    const box = $('ss-list');
+    const sheet = $('sym-sheet');
+    if (!box || (sheet && sheet.hidden)) return;
+    const got = symbolRows();
+    if ($('ss-sub')) {
+      $('ss-sub').textContent = TICKERS.list.length
+        ? 'OKX SPOT · USDT ' + TICKERS.list.length + '종목 · 거래대금순' + (TICKERS.stale ? ' · 캐시' : '')
+        : 'OKX 종목을 불러오는 중…';
+    }
+    document.querySelectorAll('#ss-chips .chip').forEach((b) => {
+      b.classList.toggle('on', b.dataset.filter === state.ssFilter);
+    });
+    if (!got.rows.length) {
+      box.innerHTML = '<div class="ss-empty">' + (TICKERS.list.length
+        ? (state.ssFilter === 'fav' ? '즐겨찾기한 종목이 없어요.<br>별을 눌러 담아 두세요.' : '검색 결과가 없어요.')
+        : '종목 목록을 못 받았어요.<br>잠시 뒤 다시 열어 주세요.') + '</div>';
+      return;
+    }
+    const keep = box.scrollTop;
+    const cur = state.symbol;
+    box.innerHTML = got.rows.map((t) => {
+      const d = Math.max(0, Math.min(12, Number(t.price_decimals) || 0));
+      const pct = Number(t.change_pct) || 0;
+      const fav = got.favs.indexOf(t.symbol) >= 0;
+      const px = Number(t.last).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+      return '<div class="ss-row' + (t.symbol === cur ? ' on' : '') + '" data-sym="' + t.symbol + '">' +
+        '<button type="button" class="ss-star' + (fav ? ' on' : '') + '" data-fav="' + t.symbol + '" aria-label="즐겨찾기">' +
+          (fav ? '★' : '☆') + '</button>' +
+        '<div class="ss-main">' +
+          '<div class="ss-name">' + baseOf(t.symbol) + '<span class="q">/USDT</span>' +
+            '<span class="ss-badge perp">Perp</span>' +
+            (got.held[t.symbol] ? '<span class="ss-badge pos">포지션</span>' : '') +
+          '</div>' +
+          '<div class="ss-vol">거래대금 ' + fmtCompact(t.vol_usdt) + '</div>' +
+        '</div>' +
+        '<div class="ss-right">' +
+          '<div class="ss-px">' + px + '</div>' +
+          '<div class="ss-chg ' + cls(pct) + '">' + fmtPct(pct) + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    box.scrollTop = keep;
+  }
+
+  function syncSymbolSheetActive() {
+    const box = $('ss-list');
+    if (!box || !box.children) return;
+    Array.prototype.forEach.call(box.children, (el) => {
+      if (el.dataset && el.dataset.sym) el.classList.toggle('on', el.dataset.sym === state.symbol);
+    });
+  }
+
+  function applyTickers(list, stale) {
+    TICKERS.list = Array.isArray(list) ? list : [];
+    TICKERS.map = {};
+    TICKERS.list.forEach((t) => { if (t && t.symbol) TICKERS.map[t.symbol] = t; });
+    TICKERS.stale = !!stale;
+    TICKERS.at = Date.now();
+    state.dec = decOfSym(state.symbol);
+    renderSymbolSheet();
+  }
+
+  /* 전체 종목 시세 목록 — OKX /tickers 를 브라우저에서 직접 (12초 캐시) */
+  async function loadTickers(force) {
+    if (TICKERS.loading) return;
+    if (!force && TICKERS.list.length && Date.now() - TICKERS.at < 12000) return;
+    TICKERS.loading = true;
+    try {
+      const list = await allTickers(!!force);
+      applyTickers(list, !!MKT.allStale);
+    } catch (e) { /* noop */ }
+    finally { TICKERS.loading = false; }
+  }
+
+  function openSymbolSheet() {
+    state.ssQuery = '';
+    if ($('ss-q')) $('ss-q').value = '';
+    closePopovers();
+    if ($('sym-sheet')) $('sym-sheet').hidden = false;
+    if ($('sym-scrim')) $('sym-scrim').hidden = false;
+    renderSymbolSheet();
+    loadTickers(true);
+  }
+
+  function closeSymbolSheet() {
+    if ($('sym-sheet')) $('sym-sheet').hidden = true;
+    if ($('sym-scrim')) $('sym-scrim').hidden = true;
+  }
+
+  function toggleFav(sym) {
+    if (!sym) return;
+    let favs = favSet();
+    favs = favs.indexOf(sym) >= 0 ? favs.filter((s) => s !== sym) : favs.concat([sym]);
+    try { window.localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) { /* noop */ }
+    renderSymbolSheet();
+  }
+
   function roundPrice(v) {
     if (!isFinite(v)) return 0;
-    const d = Math.abs(v) >= 10000 ? 1 : 2;
-    const p = Math.pow(10, d);
+    const p = Math.pow(10, decNow());
     return Math.round(v * p) / p;
   }
 
@@ -2470,14 +2689,16 @@
     if ($('sym-name-txt')) $('sym-name-txt').textContent = txt;
     if ($('depth-base')) $('depth-base').textContent = baseOf(state.symbol);
     if ($('depth-quote')) $('depth-quote').textContent = quoteOf(state.symbol);
-    document.querySelectorAll('#sym-menu .pop-item').forEach((b) => {
-      b.classList.toggle('active', b.dataset.sym === state.symbol);
-    });
+    syncSymbolSheetActive();
   }
 
   function switchSymbol(sym) {
-    if (!sym || sym === state.symbol) { closePopovers(); return; }
-    state.symbol = sym;
+    if (!sym) { closeSymbolSheet(); return; }
+    closeSymbolSheet();
+    const next = canonSym(sym);
+    if (next === state.symbol) return;
+    state.symbol = next;
+    state.dec = decOfSym(next);
     state.candles = [];
     state.ticker = null;
     state.books = { asks: [], bids: [] };
@@ -2497,7 +2718,7 @@
     state.amountUnit = 'USDT';
     if ($('amount-unit')) $('amount-unit').textContent = 'USDT';
     setSymLabels();
-    closePopovers();
+    syncSymbolSheetActive();
     loadMarket();
   }
 
@@ -2525,7 +2746,7 @@
   }
 
   /* ── popovers ───────────────────────────── */
-  const POPOVERS = ['sym-menu', 'more-menu', 'tf-more-menu', 'mode-menu', 'type-menu', 'cltype-menu', 'clpos-menu'];
+  const POPOVERS = ['more-menu', 'tf-more-menu', 'mode-menu', 'type-menu', 'cltype-menu', 'clpos-menu'];
 
   function closePopovers(except) {
     POPOVERS.forEach((id) => {
@@ -2633,7 +2854,7 @@
     }
     if ($('limit-input')) $('limit-input').disabled = state.orderType === 'market';
     if (state.orderType === 'limit' && $('limit-input') && !num($('limit-input')) && state.ticker) {
-      $('limit-input').value = formatNum(state.ticker.price);
+      $('limit-input').value = formatPriceNum(state.ticker.price);
     }
     document.querySelectorAll('#type-menu .pop-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.otype === state.orderType);
@@ -2945,8 +3166,8 @@
     if (!tag) return;
     if (tp > 0 || sl > 0) {
       const bits = [];
-      if (tp > 0) bits.push('TP ' + fmtNum(tp, 1) + (tpDir ? ' ' + dirLabel(tpDir) : ''));
-      if (sl > 0) bits.push('SL ' + fmtNum(sl, 1) + (slDir ? ' ' + dirLabel(slDir) : ''));
+      if (tp > 0) bits.push('TP ' + fmtNum(tp, decNow()) + (tpDir ? ' ' + dirLabel(tpDir) : ''));
+      if (sl > 0) bits.push('SL ' + fmtNum(sl, decNow()) + (slDir ? ' ' + dirLabel(slDir) : ''));
       tag.textContent = bits.join(' · ');
       tag.className = 'tag on';
     } else {
@@ -3053,7 +3274,7 @@
       const w = maxSize > 0 ? Math.max(6, Math.min(100, Math.round((lv.size / maxSize) * 100))) : 0;
       return '<button type="button" class="depth-row ' + kind + '" data-price="' + lv.price + '">' +
         '<span class="bar" style="width:' + w + '%"></span>' +
-        '<span class="p">' + fmtNum(lv.price, pDec(price || lv.price)) + '</span>' +
+        '<span class="p">' + fmtNum(lv.price, decNow()) + '</span>' +
         '<span class="a">' + fmtSize(lv.size) + '</span>' +
         '</button>';
     };
@@ -3099,7 +3320,7 @@
     const up = t.change_rate >= 0;
     const pEl = $('depth-price');
     if (pEl) {
-      pEl.textContent = fmtNum(t.price, pDec(t.price));
+      pEl.textContent = fmtNum(t.price, decNow());
       pEl.className = 'big mono ' + (up ? 'up' : 'down');
     }
     const cEl = $('depth-chg');
@@ -3107,13 +3328,12 @@
       cEl.textContent = fmtPct(t.change_rate * 100);
       cEl.className = 'chg mono ' + (up ? 'up' : 'down');
     }
-    document.querySelectorAll('#sym-menu .pop-item').forEach((b) => {
-      b.classList.toggle('active', b.dataset.sym === state.symbol);
-    });
+    syncSymbolSheetActive();
+    if (t.price_decimals != null) state.dec = Math.max(0, Math.min(12, Number(t.price_decimals) || 0));
     // 지정가 칸은 종목마다 한 번만 현재가로 채운다(입력 중 덮어쓰지 않도록)
     if ($('limit-input') && state.orderType === 'limit' && !num($('limit-input'))
       && state.priceSeed !== state.symbol) {
-      $('limit-input').value = formatNum(t.price);
+      $('limit-input').value = formatPriceNum(t.price);
       state.priceSeed = state.symbol;
     }
     updateLevPreview();
@@ -3170,11 +3390,11 @@
         const tp = p.tp_price ? exitEstimate(p, p.tp_price, false, 1) : null;
         const sl = p.sl_price ? exitEstimate(p, p.sl_price, false, 1) : null;
         const tpLine = tp
-          ? '<span>TP <b class="up">' + fmtPrice(p.tp_price) + '</b> <em class="' + cls(tp.net) + '">' +
+          ? '<span>TP <b class="up">' + fmtPrice(p.tp_price, p.symbol) + '</b> <em class="' + cls(tp.net) + '">' +
             fmtSignedUsd(tp.net) + ' (' + fmtPct(tp.roe) + ')</em></span>'
           : '';
         const slLine = sl
-          ? '<span>SL <b class="down">' + fmtPrice(p.sl_price) + '</b> <em class="' + cls(sl.net) + '">' +
+          ? '<span>SL <b class="down">' + fmtPrice(p.sl_price, p.symbol) + '</b> <em class="' + cls(sl.net) + '">' +
             fmtSignedUsd(sl.net) + ' (' + fmtPct(sl.roe) + ')</em></span>'
           : '';
         const tpslLine = (tpLine || slLine)
@@ -3191,9 +3411,9 @@
             '<small>' + fmtPct(p.roe) + '</small></span>' +
           '</div>' +
           '<div class="kv">' +
-            '<div><span>진입가</span><b>' + fmtPrice(p.entry_price) + '</b></div>' +
-            '<div><span>현재가</span><b>' + fmtPrice(mark) + '</b></div>' +
-            '<div><span>청산가</span><b class="warn">' + fmtPrice(p.liq_price) + '</b></div>' +
+            '<div><span>진입가</span><b>' + fmtPrice(p.entry_price, p.symbol) + '</b></div>' +
+            '<div><span>현재가</span><b>' + fmtPrice(mark, p.symbol) + '</b></div>' +
+            '<div><span>청산가</span><b class="warn">' + fmtPrice(p.liq_price, p.symbol) + '</b></div>' +
             '<div><span>수량</span><b>' + fmtQty(p.qty) + ' ' + baseOf(p.symbol) + '</b></div>' +
             '<div><span>증거금</span><b>' + fmtUsd(p.margin) + '</b></div>' +
             '<div><span>규모</span><b>' + fmtUsd(p.margin * p.leverage) + '</b></div>' +
@@ -3238,8 +3458,8 @@
             '<span class="pnl flat">' + fmtPct(o.distance_pct) + '</span>' +
           '</div>' +
           '<div class="kv">' +
-            '<div><span>주문가</span><b>' + fmtPrice(o.limit_price) + '</b></div>' +
-            '<div><span>현재가</span><b>' + fmtPrice(mark) + '</b></div>' +
+            '<div><span>주문가</span><b>' + fmtPrice(o.limit_price, o.symbol) + '</b></div>' +
+            '<div><span>현재가</span><b>' + fmtPrice(mark, o.symbol) + '</b></div>' +
             '<div><span>수량</span><b>' + fmtQty(o.qty) + ' ' + baseOf(o.symbol) + '</b></div>' +
             '<div><span>규모</span><b>' + fmtUsd(o.notional) + '</b></div>' +
             (isReduce
@@ -3248,9 +3468,9 @@
             '<div><span>주문</span><b>' + tsLabel(o.created_at) + '</b></div>' +
             (isReduce || !(o.tp_price || o.sl_price) ? '' :
               '<div><span>예약 TP/SL</span><b>' +
-              (o.tp_price ? 'TP ' + fmtPrice(o.tp_price) : '') +
+              (o.tp_price ? 'TP ' + fmtPrice(o.tp_price, o.symbol) : '') +
               (o.tp_price && o.sl_price ? ' · ' : '') +
-              (o.sl_price ? 'SL ' + fmtPrice(o.sl_price) : '') + '</b></div>') +
+              (o.sl_price ? 'SL ' + fmtPrice(o.sl_price, o.symbol) : '') + '</b></div>') +
           '</div>' +
           '<div class="row-foot">' +
             '<span class="dim">' + (isReduce ? '가격 도달 시 자동 청산' : '도달하면 자동 체결 · Maker ' + feePct(true)) + '</span>' +
@@ -3282,7 +3502,7 @@
           '<span class="badge ' + badge + '">' + act + '</span>' +
           '<div><div>' + baseOf(t.symbol) + ' ' + (t.side === 'long' ? 'Long' : 'Short') + ' ' + t.leverage + 'x' +
           ' <span>' + fmtQty(t.qty) + '</span></div>' +
-          '<div class="sub">' + tsLabel(t.created_at) + ' · @' + fmtPrice(t.price) + '</div></div>' +
+          '<div class="sub">' + tsLabel(t.created_at) + ' · @' + fmtPrice(t.price, t.symbol) + '</div></div>' +
         '</div>' +
         '<div class="right"><div>' + fmtUsd(t.notional) + '</div>' + pnlHtml + '</div>' +
       '</div>';
@@ -3294,6 +3514,7 @@
     const prevPos = state.prevPosIds;
     const prevOrd = state.prevOrderIds;
     state.pf = pf;
+    if (pf.decimals && pf.decimals[state.symbol] != null) state.dec = Number(pf.decimals[state.symbol]);
     if (pf.price && !state.ticker) {
       state.ticker = { price: pf.price, change_rate: 0, high_price: pf.price, low_price: pf.price,
                        acc_trade_price_24h: 0, change_price: 0 };
@@ -3322,7 +3543,7 @@
     if (prevOrd !== null && prevOrd !== ordIds) {
       const events = pf.events || [];
       const filled = events.filter((e) => e.type === 'fill');
-      filled.forEach((e) => toast('지정가 체결 — ' + (e.side === 'long' ? '롱' : '숏') + ' ' + e.leverage + '× @' + fmtPrice(e.price), 'ok'));
+      filled.forEach((e) => toast('지정가 체결 — ' + (e.side === 'long' ? '롱' : '숏') + ' ' + e.leverage + '× @' + fmtPrice(e.price, e.symbol), 'ok'));
     }
 
     state.prevPosIds = posIds;
@@ -3377,8 +3598,7 @@
   }
 
   function canonSymbol(s) {
-    const v = String(s || '').trim().toUpperCase();
-    return SYMBOLS.indexOf(v) >= 0 ? v : SYMBOLS[0];
+    return canonSym(s);
   }
 
   function canonTf(tf) {
@@ -3560,7 +3780,79 @@
   }
 
   /* ── 시세 (OKX 공개 API · CORS 허용) ───────── */
-  const MKT = { tickers: {}, books: {}, candles: {} };
+  const MKT = { tickers: {}, books: {}, candles: {}, all: [], allAt: 0, allMap: {}, allStale: false };
+  const ALL_TTL = 12000;   /* 전체 종목 시세 캐시(ms) */
+
+  /* OKX last 문자열의 소수 자릿수 + 가격 크기에 맞는 최소 자릿수 (app.py 와 같은 규칙) */
+  function tickerDecimals(raw, value) {
+    const s = String(raw == null ? '' : raw).trim();
+    let dec = s.indexOf('.') >= 0 ? s.split('.')[1].length : 0;
+    const v = Math.abs(Number(value != null ? value : s)) || 0;
+    if (v > 0) {
+      const mag = v >= 1 ? 0 : Math.floor(-Math.log10(v)) + 3;
+      dec = Math.max(dec, mag);
+    }
+    return Math.max(0, Math.min(12, dec));
+  }
+
+  function normTicker(t) {
+    const inst = String(t.instId || '').trim().toUpperCase();
+    const last = Number(t.last) || 0;
+    const open24 = Number(t.open24h) || last;
+    const diff = last - open24;
+    return {
+      symbol: inst,
+      base: inst.split('-')[0],
+      last: last,
+      open24h: open24,
+      change_pct: open24 ? (diff / open24) * 100 : 0,
+      change_price: diff,
+      vol_usdt: Number(t.volCcy24h) || 0,
+      volume: Number(t.vol24h) || 0,
+      price_decimals: tickerDecimals(t.last, last),
+      ts: Number(t.ts) || 0
+    };
+  }
+
+  /* OKX SPOT 전체 -USDT 종목 (24h 거래대금 내림차순) */
+  async function allTickers(force) {
+    if (!force && MKT.all.length && Date.now() - MKT.allAt < ALL_TTL) return MKT.all;
+    try {
+      const data = await okxGet('/tickers', { instType: 'SPOT' }, 8000);
+      const list = data.map(normTicker)
+        .filter((t) => t.symbol.slice(-5) === '-USDT' && t.last > 0)
+        .sort((a, b) => b.vol_usdt - a.vol_usdt);
+      if (list.length) {
+        MKT.all = list;
+        MKT.allMap = {};
+        list.forEach((t) => { MKT.allMap[t.symbol] = t; });
+        MKT.allAt = Date.now();
+        MKT.allStale = false;
+      }
+      return MKT.all;
+    } catch (e) {
+      if (MKT.all.length) MKT.allStale = true;
+      return MKT.all;
+    }
+  }
+
+  function tickerFromItem(item) {
+    const last = Number(item.last) || 0;
+    const diff = Number(item.change_price) || 0;
+    return {
+      symbol: item.symbol,
+      price: last,
+      change: diff > 0 ? 'rise' : diff < 0 ? 'fall' : 'even',
+      change_rate: (Number(item.change_pct) || 0) / 100,
+      change_price: diff,
+      high_price: item.high != null ? Number(item.high) : last,
+      low_price: item.low != null ? Number(item.low) : last,
+      acc_trade_price_24h: Number(item.vol_usdt) || 0,
+      volume_24h: Number(item.volume) || 0,
+      price_decimals: Number(item.price_decimals) || 0,
+      timestamp: Number(item.ts) || 0
+    };
+  }
 
   async function okxGet(path, params, timeoutMs) {
     const qs = new URLSearchParams(params || {}).toString();
@@ -3603,22 +3895,36 @@
     return tickerOf(data[0], symbol);
   }
 
-  async function getPrices() {
+  async function getPrices(extra) {
+    const list = await allTickers();
+    const want = [];
+    const push = (s) => {
+      const c = canonSymbol(s);
+      if (want.indexOf(c) < 0) want.push(c);
+    };
+    (extra || []).forEach(push);
+    try {
+      const db = dbRead();
+      db.positions.forEach((p) => push(p.symbol));
+      db.orders.forEach((o) => push(o.symbol));
+    } catch (e) { /* noop */ }
+    if (state && state.symbol) push(state.symbol);
+
     const prices = {};
     const stale = {};
-    await Promise.all(SYMBOLS.map(async (sym) => {
-      try {
-        const t = await fetchTicker(sym);
-        MKT.tickers[sym] = t;
-        prices[sym] = t.price;
+    want.forEach((sym) => {
+      const item = MKT.allMap[sym];
+      if (item) {
+        MKT.tickers[sym] = tickerFromItem(item);
+        prices[sym] = item.last;
         stale[sym] = false;
-      } catch (e) {
+      } else {
         const cached = MKT.tickers[sym];
         prices[sym] = cached ? cached.price : null;
-        stale[sym] = true;
+        stale[sym] = !cached;
       }
-    }));
-    return { prices: prices, stale: stale };
+    });
+    return { prices: prices, stale: stale, staleAll: MKT.allStale || !list.length, list: list };
   }
 
   function kstText(ms) {
@@ -3955,9 +4261,17 @@
     return events;
   }
 
-  function syncAll(db, prices) {
+  function syncAll(db, prices, extra) {
     let events = [];
-    SYMBOLS.forEach((s) => {
+    const syms = [];
+    const push = (s) => {
+      const c = canonSymbol(s);
+      if (syms.indexOf(c) < 0) syms.push(c);
+    };
+    (db.positions || []).forEach((p) => push(p.symbol));
+    (db.orders || []).forEach((o) => push(o.symbol));
+    (extra || []).forEach(push);
+    syms.forEach((s) => {
       events = events.concat(syncEngine(db, s, priceOf(prices, s), prices));
     });
     return events;
@@ -4022,12 +4336,18 @@
     const equity = balance + marginUsed + upnlTotal + ordersMargin;
 
     const priceMap = {};
-    SYMBOLS.forEach((s) => { priceMap[s] = priceOf(prices, s); });
+    const decMap = {};
+    Object.keys(prices || {}).forEach((s) => {
+      priceMap[s] = priceOf(prices, s);
+      const t = MKT.allMap[s];
+      if (t) decMap[s] = t.price_decimals;
+    });
 
     return {
       ok: true,
       price: priceOf(prices, focusSymbol),
       prices: priceMap,
+      decimals: decMap,
       currency: META.currency || 'USDT',
       symbol: focusSymbol,
       account: {
@@ -4058,9 +4378,8 @@
     symbol = canonSymbol(symbol);
     tf = canonTf(tf);
 
-    const got = await getPrices();
-    let stale = false;
-    SYMBOLS.forEach((s) => { if (got.stale[s]) stale = true; });
+    const got = await getPrices([symbol]);
+    let stale = !!got.staleAll;
 
     const cacheKey = symbol + '|' + tf;
     let candles = [];
@@ -4495,6 +4814,7 @@
   }
 
   function refreshAll() {
+    loadTickers();
     loadMarket();
   }
 
@@ -4560,7 +4880,7 @@
       applyPortfolio(data);
       fillInput($('margin-input'), 0);
       if (state.orderType === 'limit') {
-        $('limit-input').value = state.ticker ? formatNum(state.ticker.price) : '';
+        $('limit-input').value = state.ticker ? formatPriceNum(state.ticker.price) : '';
       }
       if ($('tp-input')) $('tp-input').value = '';
       if ($('sl-input')) $('sl-input').value = '';
@@ -4655,7 +4975,7 @@
     if (state.closeType === 'limit' && $('cl-price')) {
       const p = closeTarget();
       const mark = p ? (p.mark_price || 0) : 0;
-      if (!num($('cl-price')) && mark) $('cl-price').value = formatNum(roundPrice(mark));
+      if (!num($('cl-price')) && mark) $('cl-price').value = formatPriceNum(roundPrice(mark));
     }
     closePopovers();
     updateClosePanel();
@@ -4708,7 +5028,7 @@
       $('cs-title').textContent = baseOf(p.symbol) + ' ' + (p.side === 'long' ? '롱' : '숏')
         + ' ' + p.leverage + '×';
     }
-    if ($('cs-price')) $('cs-price').value = mark ? formatNum(roundPrice(mark)) : '';
+    if ($('cs-price')) $('cs-price').value = mark ? formatPriceNum(roundPrice(mark)) : '';
     document.querySelectorAll('#cs-ratios .chip').forEach((b) => {
       b.classList.toggle('on', Number(b.dataset.ratio) === 1);
     });
@@ -4731,7 +5051,7 @@
     if (!p) { closeSheet(); return; }
     const mark = p.mark_price || 0;
     if ($('cs-sub')) {
-      $('cs-sub').textContent = '진입 ' + fmtPrice(p.entry_price) + ' · 현재 ' + fmtPrice(mark)
+      $('cs-sub').textContent = '진입 ' + fmtPrice(p.entry_price, p.symbol) + ' · 현재 ' + fmtPrice(mark, p.symbol)
         + ' · ' + fmtQty(p.qty) + ' ' + baseOf(p.symbol);
     }
     if ($('cs-upnl')) {
@@ -4849,7 +5169,7 @@
         return { ok: false, msg: d > 0 ? '진입가보다 낮게' : '진입가보다 높게' };
       }
       if (d > 0 ? price <= p.liq_price : price >= p.liq_price) {
-        return { ok: false, msg: '청산가 ' + fmtPrice(p.liq_price) + ' 안쪽으로' };
+        return { ok: false, msg: '청산가 ' + fmtPrice(p.liq_price, p.symbol) + ' 안쪽으로' };
       }
     }
     return { ok: true, est: exitEstimate(p, price, false, 1) };
@@ -4864,11 +5184,11 @@
       $('ts-sub').textContent = baseOf(p.symbol) + ' ' + (p.side === 'long' ? '롱' : '숏')
         + ' ' + p.leverage + '× · ' + p.symbol;
     }
-    if ($('ts-entry')) $('ts-entry').textContent = fmtPrice(p.entry_price);
-    if ($('ts-mark')) $('ts-mark').textContent = fmtPrice(mark);
-    if ($('ts-liq')) $('ts-liq').textContent = fmtPrice(p.liq_price);
-    if ($('ts-tp')) $('ts-tp').value = p.tp_price ? formatNum(roundPrice(p.tp_price)) : '';
-    if ($('ts-sl')) $('ts-sl').value = p.sl_price ? formatNum(roundPrice(p.sl_price)) : '';
+    if ($('ts-entry')) $('ts-entry').textContent = fmtPrice(p.entry_price, p.symbol);
+    if ($('ts-mark')) $('ts-mark').textContent = fmtPrice(mark, p.symbol);
+    if ($('ts-liq')) $('ts-liq').textContent = fmtPrice(p.liq_price, p.symbol);
+    if ($('ts-tp')) $('ts-tp').value = p.tp_price ? formatPriceNum(roundPrice(p.tp_price)) : '';
+    if ($('ts-sl')) $('ts-sl').value = p.sl_price ? formatPriceNum(roundPrice(p.sl_price)) : '';
     if ($('ts-toast')) $('ts-toast').textContent = '';
     updateTpslSheet();
     if ($('tpsl-sheet')) $('tpsl-sheet').hidden = false;
@@ -5036,10 +5356,31 @@
   /* 상단 */
   on('sym-btn', 'click', (e) => {
     e.stopPropagation();
-    togglePopover('sym-menu');
-    placePopover($('sym-menu'), $('sym-btn'));
+    openSymbolSheet();
   });
-  any('#sym-menu .pop-item', 'click', (e) => switchSymbol(e.currentTarget.dataset.sym));
+  on('ss-x', 'click', closeSymbolSheet);
+  on('sym-scrim', 'click', closeSymbolSheet);
+  on('ss-q', 'input', () => {
+    state.ssQuery = ($('ss-q') && $('ss-q').value) || '';
+    renderSymbolSheet();
+  });
+  on('ss-chips', 'click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || !b.dataset.filter) return;
+    state.ssFilter = b.dataset.filter;
+    renderSymbolSheet();
+  });
+  on('ss-list', 'click', (e) => {
+    const star = e.target.closest('[data-fav]');
+    if (star) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleFav(star.dataset.fav);
+      return;
+    }
+    const row = e.target.closest('.ss-row');
+    if (row) switchSymbol(row.dataset.sym);
+  });
   on('menu-btn', 'click', (e) => {
     e.stopPropagation();
     togglePopover('more-menu');
@@ -5136,7 +5477,7 @@
     else px = books.bids && books.bids[0] ? books.bids[0].price : (t ? t.price : 0);
     if (!px) return;
     setOrderType('limit');
-    if ($('limit-input')) $('limit-input').value = formatNum(px);
+    if ($('limit-input')) $('limit-input').value = formatPriceNum(px);
     updatePreview();
   });
 
@@ -5150,19 +5491,19 @@
   });
 
   on('margin-input', 'input', () => formatInput($('margin-input'), 6));
-  on('limit-input', 'input', () => formatInput($('limit-input'), 2));
-  on('tp-input', 'input', () => formatInput($('tp-input'), 2));
-  on('sl-input', 'input', () => formatInput($('sl-input'), 2));
+  on('limit-input', 'input', () => formatInput($('limit-input'), decNow()));
+  on('tp-input', 'input', () => formatInput($('tp-input'), decNow()));
+  on('sl-input', 'input', () => formatInput($('sl-input'), decNow()));
 
   on('tpsl-toggle', 'change', () => {
     const onOff = $('tpsl-toggle') && $('tpsl-toggle').checked;
     if ($('tpsl-fields')) $('tpsl-fields').hidden = !onOff;
     if (onOff) {
       if ($('tp-input') && !num($('tp-input')) && state.ticker) {
-        $('tp-input').value = formatNum(roundPrice(tpTarget(0.02)));
+        $('tp-input').value = formatPriceNum(roundPrice(tpTarget(0.02)));
       }
       if ($('sl-input') && !num($('sl-input')) && state.ticker) {
-        $('sl-input').value = formatNum(roundPrice(slTarget(0.01)));
+        $('sl-input').value = formatPriceNum(roundPrice(slTarget(0.01)));
       }
     }
     updatePreview();
@@ -5182,15 +5523,14 @@
     setPanelMode('open');
     setOrderType('limit');
     setSide(row.classList.contains('ask') ? 'long' : 'short');
-    if ($('limit-input')) $('limit-input').value = formatNum(px);
+    if ($('limit-input')) $('limit-input').value = formatPriceNum(px);
     updatePreview();
   };
   on('depth-asks', 'click', depthTap);
   on('depth-bids', 'click', depthTap);
   on('depth-mid', 'click', (e) => {
     e.stopPropagation();
-    togglePopover('sym-menu');
-    placePopover($('sym-menu'), $('sym-btn'));
+    openSymbolSheet();
   });
 
   /* Close 패널 */
@@ -5216,9 +5556,9 @@
   on('cl-bbo', 'click', () => {
     const p = closeTarget();
     const mark = p ? (p.mark_price || 0) : 0;
-    if (mark && $('cl-price')) { $('cl-price').value = formatNum(roundPrice(mark)); updateClosePanel(); }
+    if (mark && $('cl-price')) { $('cl-price').value = formatPriceNum(roundPrice(mark)); updateClosePanel(); }
   });
-  on('cl-price', 'input', () => { formatPriceInput($('cl-price'), 2); updateClosePanel(); });
+  on('cl-price', 'input', () => { formatPriceInput($('cl-price'), decNow()); updateClosePanel(); });
   on('cl-submit', 'click', () => submitClose());
 
   /* 하단 탭 */
@@ -5254,18 +5594,18 @@
     if (!p) return;
     const mark = p.mark_price || 0;
     const off = Number(b.dataset.off);
-    if ($('cs-price')) $('cs-price').value = formatNum(roundPrice(mark * (1 + off)));
+    if ($('cs-price')) $('cs-price').value = formatPriceNum(roundPrice(mark * (1 + off)));
     updateSheet();
   });
-  on('cs-price', 'input', () => { formatPriceInput($('cs-price'), 2); updateSheet(); });
+  on('cs-price', 'input', () => { formatPriceInput($('cs-price'), decNow()); updateSheet(); });
 
   /* TP / SL 시트 */
   on('ts-x', 'click', closeTpslSheet);
   on('tpsl-scrim', 'click', closeTpslSheet);
   on('ts-save', 'click', () => saveTpsl(false));
   on('ts-clear', 'click', () => saveTpsl(true));
-  on('ts-tp', 'input', () => { formatPriceInput($('ts-tp'), 2); updateTpslSheet(); });
-  on('ts-sl', 'input', () => { formatPriceInput($('ts-sl'), 2); updateTpslSheet(); });
+  on('ts-tp', 'input', () => { formatPriceInput($('ts-tp'), decNow()); updateTpslSheet(); });
+  on('ts-sl', 'input', () => { formatPriceInput($('ts-sl'), decNow()); updateTpslSheet(); });
 
   const tsChip = (kind) => (e) => {
     const b = e.target.closest('.chip');
@@ -5276,7 +5616,7 @@
     const d = p.side === 'long' ? 1 : -1;
     const s = kind === 'tp' ? d : -d;
     const el = kind === 'tp' ? $('ts-tp') : $('ts-sl');
-    if (el) el.value = formatNum(roundPrice(p.entry_price * (1 + s * mag)));
+    if (el) el.value = formatPriceNum(roundPrice(p.entry_price * (1 + s * mag)));
     updateTpslSheet();
   };
   on('ts-tp-chips', 'click', tsChip('tp'));
@@ -5313,6 +5653,7 @@
   /* ── boot ───────────────────────────────── */
   readTheme();
   setSymLabels();
+  loadTickers();
 
   makeSlider($('pct-row'), (p) => applyPct(p));
   sliderPct = $('pct-row');
