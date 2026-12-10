@@ -1070,6 +1070,8 @@
     stale: false,
     closing: null,
     tpslTarget: null,
+    tpslDrag: null,
+    tpslHover: null,
     sheetBusy: false,
     lastPriceDir: null
   };
@@ -1220,7 +1222,7 @@
   const stage = $('chart-stage');
   const canvas = $('chart');
   const ctx = canvas.getContext('2d');
-  const chart = { w: 0, h: 0, dpr: 1, geo: null };
+  const chart = { w: 0, h: 0, dpr: 1, geo: null, map: null };
   let THEME = null;
 
   function readTheme() {
@@ -1468,6 +1470,14 @@
     });
   }
 
+  /* 십자선 가격이 현재가에서 몇 % 떨어졌는지 — '+1.24%' / '−0.83%' */
+  function crossPctText(price, last) {
+    if (!last || !isFinite(price) || !isFinite(last)) return '';
+    const pct = (price - last) / last * 100;
+    const sign = pct > 0 ? '+' : (pct < 0 ? '\u2212' : '');
+    return sign + Math.abs(pct).toFixed(2) + '%';
+  }
+
   function drawChart() {
     if (!THEME) readTheme();
     const w = chart.w, h = chart.h;
@@ -1519,6 +1529,20 @@
 
     const yOf = (p) => g.priceTop + ((maxP - p) / (maxP - minP)) * (g.priceBottom - g.priceTop);
     const xOf = (i) => g.padL + (i - win.start + 0.5) * win.bw;
+
+    /* 드래그·십자선이 Y좌표를 가격으로 되돌릴 수 있게 이번 프레임의 스케일을 남긴다 */
+    chart.map = {
+      top: g.priceTop,
+      bottom: g.priceBottom,
+      minP: minP,
+      maxP: maxP,
+      yOf: yOf,
+      priceAt: (y) => {
+        if (g.priceBottom === g.priceTop) return null;
+        const r = (y - g.priceTop) / (g.priceBottom - g.priceTop);
+        return maxP - r * (maxP - minP);
+      }
+    };
 
     const step = niceStep((maxP - minP) / 5);
     const startTick = Math.ceil(minP / step) * step;
@@ -1811,6 +1835,43 @@
       }
     }
 
+    /* TP / SL — 점선 + 우측 가격 라벨 배지(드래그 핸들) */
+    function tpslLine(p, kind, price, color, dragging) {
+      if (!inRange(price)) return;
+      const y = Math.round(yOf(price)) + 0.5;
+      const hovered = !dragging && state.tpslHover
+        && state.tpslHover.kind === kind
+        && String(state.tpslHover.posId) === String(p.id);
+      c.save();
+      c.strokeStyle = alpha(color, dragging || hovered ? 1 : 0.95);
+      c.lineWidth = dragging ? 2.2 : (hovered ? 1.8 : 1.2);
+      c.setLineDash([2, 3]);
+      c.beginPath();
+      c.moveTo(g.padL, y);
+      c.lineTo(g.padL + g.plotW, y);
+      c.stroke();
+      c.restore();
+
+      const label = (kind === 'tp' ? 'TP ' : 'SL ') + fmtAxis(price);
+      c.font = '700 9.5px "JetBrains Mono", monospace';
+      const tw = c.measureText(label).width + 16;
+      const tx = g.padL + g.plotW - tw - 2;
+      c.fillStyle = color;
+      if (c.roundRect) {
+        c.beginPath(); c.roundRect(tx, y - 8, tw, 16, 3); c.fill();
+      } else {
+        c.fillRect(tx, y - 8, tw, 16);
+      }
+      c.fillStyle = '#0B0C10';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.fillText(label, tx + 4, y);
+      /* 잡을 수 있다는 표시 — 라벨 오른쪽 ⋮ 그립 */
+      c.fillStyle = alpha('#0B0C10', 0.7);
+      const gx = tx + tw - 6;
+      [-3, 0, 3].forEach((dy) => c.fillRect(gx, y + dy - 0.5, 3, 1));
+    }
+
     const pf = state.pf;
     if (pf) {
       (pf.orders || []).forEach((o) => {
@@ -1824,9 +1885,55 @@
           (isLong ? '롱' : '숏') + ' 진입 ' + p.leverage + '×');
         hLine(p.liq_price, alpha(th.warn, 0.85), [2, 3],
           isCrossPos(p) ? '교차청산' : '청산', th.warn, 1, 'right');
-        if (p.tp_price) hLine(p.tp_price, alpha(th.up, 0.95), [2, 3], 'TP ' + fmtAxis(p.tp_price), th.up, 1.2, 'right');
-        if (p.sl_price) hLine(p.sl_price, alpha(th.down, 0.95), [2, 3], 'SL ' + fmtAxis(p.sl_price), th.down, 1.2, 'right');
+        const dk = state.tpslDrag && String(state.tpslDrag.posId) === String(p.id)
+          ? state.tpslDrag.kind : null;
+        const tpP = dk === 'tp' ? state.tpslDrag.price : p.tp_price;
+        const slP = dk === 'sl' ? state.tpslDrag.price : p.sl_price;
+        if (tpP) tpslLine(p, 'tp', tpP, th.up, dk === 'tp');
+        if (slP) tpslLine(p, 'sl', slP, th.down, dk === 'sl');
       });
+    }
+
+    /* 드래그 중인 라인 위 — 바꿀 가격과 예상 실현 손익($ · ROE%) */
+    if (state.tpslDrag) {
+      const dpos = findPosition(state.tpslDrag.posId);
+      const dprice = state.tpslDrag.price;
+      if (dpos && inRange(dprice)) {
+        const kind = state.tpslDrag.kind;
+        const chk = tpslCheck(dpos, kind, dprice);
+        const col = kind === 'tp' ? th.up : th.down;
+        const head = (kind === 'tp' ? 'TP ' : 'SL ') + fmtAxis(dprice);
+        const tail = chk.ok
+          ? fmtSignedUsd(chk.est.net) + ' (' + fmtPct(chk.est.roe) + ')'
+          : (chk.msg || '위치 확인');
+        const ly = Math.round(yOf(dprice)) + 0.5;
+        c.font = '700 9.5px "JetBrains Mono", monospace';
+        const w1 = c.measureText(head).width;
+        c.font = '9.5px "JetBrains Mono", monospace';
+        const w2 = c.measureText(tail).width;
+        const bw = Math.min(g.plotW - 4, w1 + w2 + 20);
+        const bx = Math.max(g.padL + 1, g.padL + g.plotW - bw - 2);
+        const bh = 20;
+        let by = ly - 8 - bh - 4;
+        if (by < g.priceTop) by = ly + 8 + 4;
+        by = Math.max(g.priceTop, Math.min(by, g.priceBottom - bh));
+        c.fillStyle = th.bg;
+        c.strokeStyle = alpha(chk.ok ? col : th.warn, 0.95);
+        c.lineWidth = 1;
+        c.beginPath();
+        if (c.roundRect) c.roundRect(bx, by, bw, bh, 4);
+        else c.rect(bx, by, bw, bh);
+        c.fill();
+        c.stroke();
+        c.textAlign = 'left';
+        c.textBaseline = 'middle';
+        c.fillStyle = col;
+        c.font = '700 9.5px "JetBrains Mono", monospace';
+        c.fillText(head, bx + 5, by + bh / 2);
+        c.fillStyle = chk.ok ? (chk.est.net >= 0 ? th.up : th.down) : th.warn;
+        c.font = '9.5px "JetBrains Mono", monospace';
+        c.fillText(tail, bx + 5 + w1 + 8, by + bh / 2);
+      }
     }
 
     // 현재가 라인 + 가격/카운트다운 박스
@@ -1880,12 +1987,36 @@
         c.setLineDash([]);
         c.font = '9.5px "JetBrains Mono", monospace';
         const tw = c.measureText(txt).width + 10;
+        const ph = 16;
+        const py = Math.max(g.priceTop, Math.min(cy - ph / 2, g.priceBottom - ph));
         c.fillStyle = th.inkSub;
-        c.fillRect(w - tw - 2, cy - 8, tw, 16);
+        c.fillRect(w - tw - 2, py, tw, ph);
         c.fillStyle = th.bg;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(txt, w - tw / 2 - 2, cy);
+        c.fillText(txt, w - tw / 2 - 2, py + ph / 2);
+
+        /* 현재가 대비 등락률 — 가격 라벨 바로 아래 작은 배지 */
+        const ptxt = cur ? crossPctText(pr, cur) : '';
+        if (ptxt) {
+          const pct = (pr - cur) / cur * 100;
+          const pcol = pct > 0 ? th.up : (pct < 0 ? th.down : th.inkSub);
+          c.font = '700 9px "JetBrains Mono", monospace';
+          const tw2 = c.measureText(ptxt).width + 10;
+          const ph2 = 13;
+          let py2 = py + ph + 1;
+          if (py2 + ph2 > g.priceBottom) py2 = py - ph2 - 1;
+          py2 = Math.max(g.priceTop, Math.min(py2, g.priceBottom - ph2));
+          c.fillStyle = th.bg;
+          c.fillRect(w - tw2 - 2, py2, tw2, ph2);
+          c.strokeStyle = alpha(pcol, 0.55);
+          c.lineWidth = 1;
+          c.strokeRect(w - tw2 - 1.5, py2 + 0.5, tw2, ph2 - 1);
+          c.fillStyle = pcol;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(ptxt, w - tw2 / 2 - 2, py2 + ph2 / 2 + 0.5);
+        }
       }
       c.setLineDash([]);
       // time tag
@@ -1946,10 +2077,126 @@
     drawChart();
   }
 
+  /* ── 차트 TP / SL 라인 드래그 ───────────────
+     차트의 TP·SL 점선과 우측 가격 라벨을 잡아 위아래로 끌면 그 자리 가격으로 주문을 바꾼다.
+     마우스와 터치는 Pointer Event 하나로 들어오고(없는 브라우저는 아래 마우스 폴백),
+     터치는 touchstart 에서 기본 스크롤을 막아야 세로 이동이 차트로 온다. */
+  const TPSL_HIT_PX = 16;
+
+  function chartPriceAt(y) {
+    const m = chart.map;
+    if (!m || typeof m.priceAt !== 'function') return null;
+    const p = m.priceAt(y);
+    return isFinite(p) ? p : null;
+  }
+
+  /* 지금 종목에서 잡을 수 있는 TP / SL 선 */
+  function tpslHandles() {
+    const out = [];
+    const pf = state.pf;
+    if (!pf) return out;
+    (pf.positions || []).filter((p) => p.symbol === state.symbol).forEach((p) => {
+      if (p.tp_price) out.push({ posId: p.id, kind: 'tp', price: p.tp_price });
+      if (p.sl_price) out.push({ posId: p.id, kind: 'sl', price: p.sl_price });
+    });
+    return out;
+  }
+
+  /* 누른 지점에서 잡히는 선 — 라인 전체와 우측 라벨 배지, 상하 ±16px */
+  function tpslHitTest(x, y) {
+    const g = chart.geo, m = chart.map;
+    if (!g || !m || !state.candles.length) return null;
+    if (x < g.padL - 10 || x > chart.w) return null;
+    if (y < g.priceTop - TPSL_HIT_PX || y > g.priceBottom + TPSL_HIT_PX) return null;
+    let best = null, bestD = Infinity;
+    tpslHandles().forEach((h) => {
+      const hy = m.yOf(h.price);
+      if (hy == null || !isFinite(hy)) return;
+      const d = Math.abs(hy - y);
+      if (d <= TPSL_HIT_PX && d < bestD) { bestD = d; best = h; }
+    });
+    return best ? { posId: best.posId, kind: best.kind, price: best.price } : null;
+  }
+
+  function beginTpslDrag(hit, y) {
+    if (!hit) return false;
+    const p = findPosition(hit.posId);
+    const m = chart.map;
+    if (!p || !m) return false;
+    const ly = m.yOf(hit.price);
+    state.tpslHover = { kind: hit.kind, posId: hit.posId };
+    state.cross = null;
+    /* 잡은 지점의 오프셋을 유지해 라인이 손가락으로 튀지 않게 한다 */
+    state.tpslDrag = {
+      posId: hit.posId, kind: hit.kind,
+      price: hit.price, from: hit.price,
+      dy: isFinite(ly) ? ly - y : 0,
+      moved: false
+    };
+    drawChart();
+    return true;
+  }
+
+  function moveTpslDrag(y) {
+    const d = state.tpslDrag;
+    if (!d) return;
+    if (!findPosition(d.posId)) { state.tpslDrag = null; drawChart(); return; }
+    const price = chartPriceAt(y + (d.dy || 0));
+    if (price == null || price <= 0) return;
+    const rp = roundPrice(price);
+    if (!isFinite(rp) || rp <= 0 || rp === d.price) return;
+    d.price = rp;
+    d.moved = true;
+    drawChart();
+  }
+
+  async function endTpslDrag() {
+    const d = state.tpslDrag;
+    if (!d) return;
+    state.tpslDrag = null;
+    const p = findPosition(d.posId);
+    if (!p) { drawChart(); return; }
+    const label = d.kind === 'tp' ? 'TP' : 'SL';
+    const price = roundPrice(d.price);
+    const chk = tpslCheck(p, d.kind, price);
+    if (!chk.ok) {
+      drawChart();
+      toast(label + '을 ' + (chk.msg || '이 위치에') + ' 두어야 해요 — 원래 값 '
+        + fmtPrice(d.from) + '으로 되돌렸어요.', 'err');
+      return;
+    }
+    if (!d.moved || Math.abs(price - d.from) < 1e-9) { drawChart(); return; }
+    const tp = d.kind === 'tp' ? price : (p.tp_price || 0);
+    const sl = d.kind === 'sl' ? price : (p.sl_price || 0);
+    try {
+      const data = await postTpsl(p.id, tp, sl);
+      if (!data || !data.ok) {
+        drawChart();
+        toast((data && data.error) || 'TP/SL 을 바꾸지 못했어요.', 'err');
+        return;
+      }
+      applyPortfolio(data);
+      toast(data.message || (label + ' ' + fmtPrice(price) + ' 로 변경했어요.'), 'ok');
+    } catch (e) {
+      toast('네트워크 오류로 TP/SL 을 바꾸지 못했어요.', 'err');
+    }
+    drawChart();
+  }
+
   if (canvas) {
     canvas.addEventListener('pointerdown', (e) => {
       if (pinch || e.isPrimary === false) return;
       const p = localXY(e);
+      const hit = tpslHitTest(p.x, p.y);
+      if (hit) {
+        /* TP / SL 을 잡았으면 팬·롱프레스 대신 라인 드래그 */
+        drag = null;
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        if (e.cancelable) e.preventDefault();
+        beginTpslDrag(hit, p.y);
+        return;
+      }
       drag = { x0: p.x, y0: p.y, right0: window4().right, moved: false, id: e.pointerId };
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
       if (pressTimer) clearTimeout(pressTimer);
@@ -1963,6 +2210,24 @@
     canvas.addEventListener('pointermove', (e) => {
       if (pinch) return;
       const p = localXY(e);
+      if (state.tpslDrag) {
+        if (e.cancelable) e.preventDefault();
+        moveTpslDrag(p.y);
+        return;
+      }
+      let hoverMoved = false;
+      if (e.pointerType === 'mouse' && !drag) {
+        /* 데스크톱: TP / SL 위에서는 잡을 수 있다는 커서 */
+        const hit = tpslHitTest(p.x, p.y);
+        const cur2 = hit ? 'ns-resize' : 'crosshair';
+        if (canvas.style.cursor !== cur2) canvas.style.cursor = cur2;
+        const key = hit ? hit.kind + ':' + hit.posId : null;
+        const prev = state.tpslHover ? state.tpslHover.kind + ':' + state.tpslHover.posId : null;
+        if (key !== prev) {
+          state.tpslHover = hit ? { kind: hit.kind, posId: hit.posId } : null;
+          hoverMoved = true;
+        }
+      }
       if (drag) {
         const dx = p.x - drag.x0;
         if (!drag.moved && Math.abs(dx) > 8) {
@@ -1980,10 +2245,16 @@
         }
       }
       if (e.pointerType === 'mouse' || drag) setCross(p.x, p.y);
+      else if (hoverMoved) drawChart();
     });
 
     const endDrag = (e) => {
       if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      if (state.tpslDrag) {
+        try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        endTpslDrag();
+        return;
+      }
       if (!drag) return;
       const moved = drag.moved;
       drag = null;
@@ -1996,11 +2267,15 @@
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', () => {
       if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      if (state.tpslDrag) { state.tpslDrag = null; drawChart(); }
       drag = null;
     });
 
     canvas.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse' && !drag) clearCross();
+      if (e.pointerType !== 'mouse') return;
+      canvas.style.cursor = 'crosshair';
+      if (state.tpslHover) state.tpslHover = null;
+      if (!drag && !state.tpslDrag) clearCross();
     });
 
     canvas.addEventListener('wheel', (e) => {
@@ -2025,6 +2300,18 @@
     };
 
     canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        /* 한 손가락으로 TP / SL 을 잡으면 세로 스크롤 대신 라인 이동 */
+        const t = e.touches[0];
+        const p = localXY(t);
+        const hit = tpslHitTest(p.x, p.y);
+        if (!hit) return;
+        drag = null;
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+        if (!state.tpslDrag) beginTpslDrag(hit, p.y);
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
       if (e.touches.length !== 2) return;
       drag = null;
       if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
@@ -2035,6 +2322,11 @@
     }, { passive: false });
 
     canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && state.tpslDrag) {
+        e.preventDefault();
+        moveTpslDrag(localXY(e.touches[0]).y);
+        return;
+      }
       if (e.touches.length !== 2) return;
       e.preventDefault();
       if (!pinch) {
@@ -2046,6 +2338,7 @@
     }, { passive: false });
 
     canvas.addEventListener('touchend', (e) => {
+      if (state.tpslDrag) { endTpslDrag(); return; }
       if (e.touches.length < 2) pinch = null;
     }, { passive: true });
     canvas.addEventListener('touchcancel', () => { pinch = null; }, { passive: true });
@@ -2053,6 +2346,26 @@
     ['gesturestart', 'gesturechange', 'gestureend'].forEach((name) => {
       canvas.addEventListener(name, (e) => { e.preventDefault(); }, { passive: false });
     });
+
+    /* Pointer Event 가 없는 옛 브라우저: mousedown/mousemove/mouseup 으로 같은 드래그 */
+    if (!window.PointerEvent) {
+      canvas.addEventListener('mousedown', (e) => {
+        const p = localXY(e);
+        const hit = tpslHitTest(p.x, p.y);
+        if (!hit) return;
+        if (e.preventDefault) e.preventDefault();
+        beginTpslDrag(hit, p.y);
+      });
+      canvas.addEventListener('mousemove', (e) => {
+        const p = localXY(e);
+        if (state.tpslDrag) { moveTpslDrag(p.y); return; }
+        const hit = tpslHitTest(p.x, p.y);
+        canvas.style.cursor = hit ? 'ns-resize' : 'crosshair';
+      });
+      canvas.addEventListener('mouseup', () => {
+        if (state.tpslDrag) endTpslDrag();
+      });
+    }
   }
 
   function applyCount(next, focusIdx) {
@@ -4973,6 +5286,11 @@
     }
   });
 
+  /* 차트 드래그로 바꾼 TP / SL 을 저장한다 (화면 안 로컬 엔진) */
+  async function postTpsl(id, tp, sl) {
+    return api('set_tpsl', { position_id: Number(id), tp_price: tp, sl_price: sl });
+  }
+
   /* 테스트 훅 (없으면 무시) */
   window.__okx = {
     state: state, $: $, META: META,
@@ -4986,7 +5304,10 @@
     amountMargin: amountMargin, closeTarget: closeTarget, symbolPositions: symbolPositions,
     fmtSignedUsd: fmtSignedUsd, fmtPrice: fmtPrice, fmtQty: fmtQty,
     levFor: levFor, tpslDir: tpslDir, tpslBoundError: tpslBoundError,
-    updateTpslPreview: updateTpslPreview, submitOrder: submitOrder, applyPct: applyPct
+    updateTpslPreview: updateTpslPreview, submitOrder: submitOrder, applyPct: applyPct,
+    crossPctText: crossPctText, tpslHandles: tpslHandles, tpslHitTest: tpslHitTest,
+    beginTpslDrag: beginTpslDrag, moveTpslDrag: moveTpslDrag, endTpslDrag: endTpslDrag,
+    chartPriceAt: chartPriceAt, postTpsl: postTpsl, roundPrice: roundPrice
   };
 })();
 </script>
