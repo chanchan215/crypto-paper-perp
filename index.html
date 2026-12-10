@@ -3809,7 +3809,7 @@
     let dec = s.indexOf('.') >= 0 ? s.split('.')[1].length : 0;
     const v = Math.abs(Number(value != null ? value : s)) || 0;
     if (v > 0) {
-      const mag = v >= 1 ? 0 : Math.floor(-Math.log10(v)) + 3;
+      const mag = v >= 1000 ? 1 : v >= 1 ? 2 : Math.floor(-Math.log10(v)) + 3;
       dec = Math.max(dec, mag);
     }
     return Math.max(0, Math.min(12, dec));
