@@ -170,24 +170,30 @@
   .trade-grid {
     display: grid;
     grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    align-items: stretch;
     border-bottom: 1px solid var(--line);
   }
-  .depth-col { min-width: 0; padding: 6px 0 6px 8px; border-right: 1px solid var(--line); }
+  .depth-col {
+    min-width: 0; padding: 6px 0 6px 8px; border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; height: 100%; min-height: 0;
+  }
   .order-col { position: relative; min-width: 0; padding: 8px 8px 10px 8px; }
 
   /* depth (orderbook) */
   .depth-head {
     display: flex; align-items: baseline; justify-content: space-between;
+    flex: 0 0 auto;
     padding: 0 6px 5px 2px; font-size: 10px; font-weight: 600; color: var(--dim);
   }
   .depth-head span { display: inline-flex; align-items: baseline; gap: 1px; }
   .depth-head i { font-style: normal; font-size: 9.5px; }
-  .depth-rows { display: flex; flex-direction: column; }
+  /* 남은 세로 공간을 매도·매수 영역이 절반씩 나눠 갖고, 행이 그 안을 빈틈없이 채운다 */
+  .depth-rows { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
   .depth-row {
     position: relative; display: grid; grid-template-columns: 1fr auto;
     align-items: center; gap: 4px; width: 100%;
     border: 0; background: none; text-align: left; cursor: pointer;
-    padding: 0 6px 0 3px; height: 19px; overflow: hidden;
+    padding: 0 6px 0 3px; flex: 1 1 0; min-height: 0; overflow: hidden;
   }
   .depth-row .bar {
     position: absolute; top: 0; bottom: 0; right: 0; pointer-events: none;
@@ -203,14 +209,15 @@
   .depth-row.bid .p { color: var(--up); }
   .depth-row:active { background: rgba(255,255,255,0.04); }
   .depth-mid {
-    display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap;
+    display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; flex: 0 0 auto;
     padding: 7px 6px 6px 3px; margin: 3px 0; border-top: 1px solid var(--line);
     cursor: pointer;
   }
   .depth-mid .big { font-family: var(--mono); font-size: 20px; font-weight: 700; letter-spacing: -0.04em; }
   .depth-mid .chg { font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
   .depth-ratio {
-    display: flex; align-items: center; gap: 3px; margin: 5px 6px 2px 2px;
+    display: flex; align-items: center; gap: 3px; flex: 0 0 auto;
+    margin: 5px 6px 2px 2px;
     font-family: var(--mono); font-size: 9.5px; font-weight: 600;
   }
   .depth-ratio .b, .depth-ratio .s {
@@ -225,6 +232,9 @@
   .depth-ratio .bar i { display: block; height: 100%; background: var(--up); }
   .depth-empty {
     padding: 26px 8px; text-align: center; font-size: 10.5px; color: var(--dim);
+  }
+  .depth-rows > .depth-empty {
+    flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 8px;
   }
 
   /* order panel */
@@ -640,8 +650,8 @@
 
   <!-- ── orderbook + order panel ─────────── -->
   <section class="trade-grid">
-    <div class="depth-col">
-      <div class="depth-head">
+    <div class="depth-col" id="depth-col">
+      <div class="depth-head" id="depth-head">
         <span>Price <i>(<span id="depth-quote">USDT</span>)</i></span>
         <span>Amount <i>(<span id="depth-base">BTC</span>)</i></span>
       </div>
@@ -1276,6 +1286,7 @@
     canvas.style.height = chart.h + 'px';
     if (!state.view.count) state.view.count = defaultCount();
     drawChart();
+    syncDepthRows();
   }
 
   function defaultCount() {
@@ -2247,6 +2258,7 @@
     closePopovers();
     if (state.panelMode === 'close') updateClosePanel();
     else updatePreview();
+    soonDraw(syncDepthRows);
   }
 
   function setSide(side) {
@@ -2621,10 +2633,59 @@
   }
 
   /* ── 오더북(호가창) ─────────────────────── */
+  const DEPTH_MAX = 20;      // OKX 에서 받는 최대 호가 수(매도·매수 각각)
+  const DEPTH_ROW_H = 19;    // 호가 한 행의 기준 높이(px)
+  const DEPTH_MIN_ROWS = 5;  // 주문 패널이 아주 낮을 때의 최소 행 수
+
+  /* 우측 주문 패널이 실제로 차지하는 높이 — 좌측 호가창이 맞춰야 할 높이.
+     자식 높이의 합이라, 호가창이 늘어나도 이 값은 변하지 않는다(되먹임 없음). */
+  function orderPanelHeight() {
+    const col = $('order-col');
+    if (!col || !col.children) return 0;
+    const cs = getComputedStyle(col) || {};
+    let h = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    for (let i = 0; i < col.children.length; i += 1) {
+      const ch = col.children[i];
+      if (!ch || !ch.offsetHeight) continue;
+      if (ch.classList && ch.classList.contains('popover')) continue;
+      const ccs = getComputedStyle(ch) || {};
+      if (ccs.position === 'absolute' || ccs.position === 'fixed') continue;
+      h += ch.offsetHeight + (parseFloat(ccs.marginTop) || 0) + (parseFloat(ccs.marginBottom) || 0);
+    }
+    return h;
+  }
+
+  /* 그 높이에 딱 맞는 한쪽(매도/매수)당 행 수 */
+  function depthRowBudget() {
+    const target = orderPanelHeight();
+    const col = $('depth-col');
+    if (!(target > 0) || !col) return 12;   // 측정할 수 없는 환경의 기본값
+    const cs = getComputedStyle(col) || {};
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const fixed = (($('depth-head') || {}).offsetHeight || 0)
+      + (($('depth-mid') || {}).offsetHeight || 0)
+      + (($('depth-ratio') || {}).offsetHeight || 0);
+    const side = (target - pad - fixed) / 2;
+    if (!(side > 0)) return DEPTH_MIN_ROWS;
+    return Math.max(DEPTH_MIN_ROWS, Math.min(DEPTH_MAX, Math.round(side / DEPTH_ROW_H)));
+  }
+
+  /* 주문 패널 높이가 바뀌면(TP/SL 펼침·접기, Open/Close 전환, 화면 회전) 행 수를 다시 맞춘다 */
+  function syncDepthRows() {
+    if (depthRowBudget() !== state.depthRows) renderDepth();
+  }
+
+  function soonDraw(fn) {
+    if (window.requestAnimationFrame) window.requestAnimationFrame(fn);
+    else fn();
+  }
+
   function renderDepth() {
     const books = state.books || { asks: [], bids: [] };
-    const asks = (books.asks || []).slice(0, 10);
-    const bids = (books.bids || []).slice(0, 10);
+    const rows = depthRowBudget();
+    state.depthRows = rows;
+    const asks = (books.asks || []).slice(0, rows);
+    const bids = (books.bids || []).slice(0, rows);
     const askBox = $('depth-asks');
     const bidBox = $('depth-bids');
     const price = state.ticker ? state.ticker.price : (bids[0] ? bids[0].price : null);
@@ -2928,7 +2989,7 @@
   const PERP_KEY = 'okx_paper_perp_v1';
   const PERP_OKX = 'https://www.okx.com/api/v5/market';
   const PERP_BARS = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D' };
-  const PERP_LEVELS = 10;
+  const PERP_LEVELS = 20;
   const PERP_CANDLES = 120;
   const ENGINE_SEED = Number(META.seed || 10000);
   const ENGINE_MIN_MARGIN = Number(META.min_margin || 10);
@@ -4730,6 +4791,7 @@
       }
     }
     updatePreview();
+    soonDraw(syncDepthRows);
   });
 
   on('btn-long', 'click', () => submitOrder('long'));
