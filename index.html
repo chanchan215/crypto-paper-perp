@@ -2651,9 +2651,9 @@
     const cellV = (s, extra) => '<b class="' + (s.length > 9 ? 'sm ' : '') + (extra || '') + '">' + s + '</b>';
     const sum = ['증거금 <b>' + fmtUsd(p.margin) + '</b>'];
     if (tp) sum.push('<b class="up">TP ' + px(p.tp_price) + '</b> <em class="' + cls(tp.net) + '">' +
-     fmtSignedUsd(tp.net) + ' (' + fmtPct(tp.roe) + ')</em>');
+     fmtSignedUsd(tp.net) + '</em>');
     if (sl) sum.push('<b class="down">SL ' + px(p.sl_price) + '</b> <em class="' + cls(sl.net) + '">' +
-     fmtSignedUsd(sl.net) + ' (' + fmtPct(sl.roe) + ')</em>');
+     fmtSignedUsd(sl.net) + '</em>');
     if (!tp && !sl) sum.push('TP / SL 미설정');
     if (isCrossPos(p)) sum.push('공유 담보 <b>' +
      fmtUsd((pf.account.balance || 0) + (pf.account.cross_margin || 0) + (pf.account.cross_unrealized || 0)) + '</b>');
