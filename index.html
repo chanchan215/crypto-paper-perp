@@ -131,7 +131,7 @@
   .tf-scroll::-webkit-scrollbar { display: none; }
   .tf-btn {
     border: 0; background: none; color: var(--sub); cursor: pointer;
-    font-size: 12.5px; font-weight: 500; padding: 9px 9px; white-space: nowrap;
+    font-size: 12px; font-weight: 500; padding: 9px 6px; white-space: nowrap;
     border-radius: 6px;
   }
   .tf-btn.active { color: #fff; font-weight: 700; }
@@ -650,11 +650,13 @@
   <section class="chart-wrap" id="chart-wrap">
     <div class="tfbar">
       <div class="tf-scroll" id="tf-tabs">
+        <button type="button" class="tf-btn" data-tf="1m">1m</button>
+        <button type="button" class="tf-btn" data-tf="5m">5m</button>
         <button type="button" class="tf-btn active" data-tf="15m">15m</button>
         <button type="button" class="tf-btn" data-tf="1h">1h</button>
         <button type="button" class="tf-btn" data-tf="4h">4h</button>
         <button type="button" class="tf-btn" data-tf="1d">1D</button>
-        <button type="button" class="tf-btn more" id="tf-more">More <span class="caret" style="border-top-color:#9AA3AE"></span></button>
+        <button type="button" class="tf-btn more" id="tf-more"><span id="tf-more-txt">More</span> <span class="caret" style="border-top-color:#9AA3AE"></span></button>
       </div>
       <div class="chart-tools">
         <button type="button" class="tool-btn" id="ind-toggle" aria-expanded="false">지표</button>
@@ -664,8 +666,8 @@
     </div>
 
     <div class="popover tf-more-menu" id="tf-more-menu" hidden style="left:auto;right:52px;top:38px">
-      <button type="button" class="pop-item" data-tf="1m">1m</button>
-      <button type="button" class="pop-item" data-tf="5m">5m</button>
+      <button type="button" class="pop-item" data-tf="1w">1W <small>주봉</small></button>
+      <button type="button" class="pop-item" data-tf="1mo">1M <small>월봉</small></button>
     </div>
 
     <div class="ind-panel" id="ind-panel" hidden>
@@ -1109,10 +1111,10 @@
   const symInfo = (sym) => SYM_INFO[sym] || { name: baseOf(sym), base: baseOf(sym), quote: quoteOf(sym) };
   const pairLabel = (sym) => baseOf(sym) + 'USDT';
 
-  const TF_LABEL = { '1m': '1분', '5m': '5분', '15m': '15분', '1h': '1시간', '4h': '4시간', '1d': '일봉' };
-  const TF_MS = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '4h': 14400e3, '1d': 86400e3 };
+  const TF_LABEL = { '1m': '1분', '5m': '5분', '15m': '15분', '1h': '1시간', '4h': '4시간', '1d': '일봉', '1w': '주봉', '1mo': '월봉' };
+  const TF_MS = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '4h': 14400e3, '1d': 86400e3, '1w': 604800e3 };
   const MIN_BARS = 12;
-  const MAX_BARS = 120;
+  const MAX_BARS = 300;
 
   const state = {
     symbol: META.default_symbol || SYMBOLS[0],
@@ -1303,6 +1305,9 @@
   function axisLabel(tf, t) {
     const k = parseKst(t);
     if (!k) return '';
+    const yy = String(k.Y).slice(-2);
+    if (tf === '1mo') return yy + '/' + pad2(k.M);
+    if (tf === '1w') return yy + '/' + pad2(k.M) + '/' + pad2(k.D);
     if (tf === '1d') return k.M + '/' + k.D;
     if (tf === '1h' || tf === '4h') return k.M + '/' + k.D + ' ' + pad2(k.h);
     return pad2(k.h) + ':' + pad2(k.m);
@@ -1314,13 +1319,24 @@
   function countdownText() {
     const last = state.candles[state.candles.length - 1];
     if (!last || !last.ts) return '';
-    const ms = TF_MS[state.tf] || 0;
-    if (!ms) return '';
-    let left = Math.max(0, Math.round((last.ts + ms - Date.now()) / 1000));
+    let end = 0;
+    if (state.tf === '1mo') {
+      // 월봉은 달마다 길이가 달라 다음 달 1일(UTC) 00:00 을 끝으로 본다.
+      const d = new Date(last.ts);
+      end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    } else {
+      const ms = TF_MS[state.tf] || 0;
+      if (!ms) return '';
+      end = last.ts + ms;
+    }
+    let left = Math.max(0, Math.round((end - Date.now()) / 1000));
+    const day = Math.floor(left / 86400);
+    left -= day * 86400;
     const h = Math.floor(left / 3600);
     left -= h * 3600;
     const m = Math.floor(left / 60);
     const s = left - m * 60;
+    if (day > 0) return day + '.' + pad2(h) + ':' + pad2(m);
     return h > 0 ? h + ':' + pad2(m) + ':' + pad2(s) : pad2(m) + ':' + pad2(s);
   }
 
@@ -1399,7 +1415,7 @@
 
   function defaultCount() {
     const plotW = Math.max(120, chart.w - 6 - 64);
-    return Math.max(24, Math.min(120, Math.round(plotW / 7.5)));
+    return Math.max(60, Math.min(80, Math.round(plotW / 6)));
   }
 
   function geo() {
@@ -2740,6 +2756,12 @@
     document.querySelectorAll('#tf-more-menu .pop-item').forEach((x) => {
       x.classList.toggle('active', x.dataset.tf === tf);
     });
+    /* 주봉·월봉을 고르면 More 버튼이 그 이름(1W / 1M)으로 바뀌며 활성 표시된다. */
+    const moreBtn = $('tf-more');
+    const moreTxt = $('tf-more-txt');
+    const inMenu = tf === '1w' || tf === '1mo';
+    if (moreBtn) moreBtn.classList.toggle('active', inMenu);
+    if (moreTxt) moreTxt.textContent = inMenu ? (tf === '1w' ? '1W' : '1M') : 'More';
     closePopovers();
     loadMarket();
   }
@@ -3575,9 +3597,9 @@
      ─────────────────────────────────────────────────────────────────────────── */
   const PERP_KEY = 'okx_paper_perp_v1';
   const PERP_OKX = 'https://www.okx.com/api/v5/market';
-  const PERP_BARS = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D' };
+  const PERP_BARS = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1D', '1w': '1Wutc', '1mo': '1Mutc' };
   const PERP_LEVELS = 20;
-  const PERP_CANDLES = 120;
+  const PERP_CANDLES = 300;   /* OKX 단일 요청 최대 300봉(주봉·월봉은 있는 만큼) */
   const ENGINE_SEED = Number(META.seed || 10000);
   const ENGINE_MIN_MARGIN = Number(META.min_margin || 10);
   const ENGINE_MAX_LEV = Number(META.max_leverage || 100);
@@ -3622,7 +3644,10 @@
   }
 
   function canonTf(tf) {
-    const k = String(tf || '15m').trim().toLowerCase();
+    /* 소문자 '1m' 은 1분봉이므로 대문자 '1M'(월봉)을 먼저 걸러 낸다. */
+    const raw = String(tf || '15m').trim();
+    if (raw === '1M' || raw === '1MO' || raw === '1Mo') return '1mo';
+    const k = raw.toLowerCase();
     return PERP_BARS[k] ? k : '15m';
   }
 
