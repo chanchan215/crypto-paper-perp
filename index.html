@@ -3582,9 +3582,22 @@
   const engSide = (side) => (side === 'long' ? '롱' : '숏');
   const engUsd = (v) => '$' + (Number(v) || 0).toLocaleString('en-US',
     { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const engPrice = (v) => {
+  /* 가격 표시 — 종목 틱(price_decimals)이나 가격 크기에 맞춘 동적 소수 자릿수 */
+  const engMagDec = (n) => {
+    const a = Math.abs(Number(n) || 0);
+    if (a >= 1000) return 1;
+    if (a >= 100) return 2;
+    if (a >= 1) return 4;
+    if (a >= 0.1) return 5;
+    if (a >= 0.01) return 6;
+    if (a >= 0.001) return 7;
+    return 8;
+  };
+  const engPrice = (v, sym) => {
     const n = Number(v) || 0;
-    const d = Math.abs(n) >= 1000 ? 1 : 2;
+    let d = engMagDec(n);
+    const t = sym ? MKT.allMap[sym] : null;
+    if (t && t.price_decimals != null) d = Math.max(d, Math.min(12, Number(t.price_decimals) || 0));
     return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   };
   const nowSec = () => Math.floor(Date.now() / 1000);
@@ -4017,18 +4030,18 @@
     return null;
   }
 
-  function tpslError(side, entry, liq, tp, sl) {
+  function tpslError(side, entry, liq, tp, sl, sym) {
     if (side === 'long') {
       if (tp !== null && tp !== undefined && tp <= entry) return '롱 익절가(TP)는 진입가보다 높아야 합니다.';
       if (sl !== null && sl !== undefined) {
         if (sl >= entry) return '롱 손절가(SL)는 진입가보다 낮아야 합니다.';
-        if (sl <= liq) return '롱 손절가(SL)는 청산가(' + engPrice(liq) + ')보다 높게 설정해 주세요.';
+        if (sl <= liq) return '롱 손절가(SL)는 청산가(' + engPrice(liq, sym) + ')보다 높게 설정해 주세요.';
       }
     } else {
       if (tp !== null && tp !== undefined && tp >= entry) return '숏 익절가(TP)는 진입가보다 낮아야 합니다.';
       if (sl !== null && sl !== undefined) {
         if (sl <= entry) return '숏 손절가(SL)는 진입가보다 높아야 합니다.';
-        if (sl >= liq) return '숏 손절가(SL)는 청산가(' + engPrice(liq) + ')보다 낮게 설정해 주세요.';
+        if (sl >= liq) return '숏 손절가(SL)는 청산가(' + engPrice(liq, sym) + ')보다 낮게 설정해 주세요.';
       }
     }
     return null;
@@ -4493,7 +4506,7 @@
       ? crossLiqPriceFor(side, refEntry, refQty, margin, crossOtherEquity(db, null, prices),
         db.balance - margin - fee)
       : liqPrice(side, refEntry, leverage);
-    const bad = tpslError(side, refEntry, refLiq, tpPrice, slPrice);
+    const bad = tpslError(side, refEntry, refLiq, tpPrice, slPrice, symbol);
     if (bad) {
       dbWrite(db);
       return { ok: false, error: bad };
@@ -4525,7 +4538,7 @@
       });
       events.push({ type: 'open', side: side, price: entry, symbol: symbol, margin_mode: mode });
       msg = engBase(symbol) + ' ' + engSide(side) + ' ' + leverage + '배 시장가 진입 @'
-        + engPrice(entry) + ' · ' + useLabel;
+        + engPrice(entry, symbol) + ' · ' + useLabel;
       if (tpPrice || slPrice) msg += ' · TP/SL 설정';
     } else {
       const qty = notional / limitPrice;
@@ -4538,7 +4551,7 @@
       const filled = syncEngine(db, symbol, price, prices);
       filled.forEach((e) => events.push(e));
       msg = engBase(symbol) + ' ' + engSide(side) + ' ' + leverage + '배 지정가 주문 @'
-        + engPrice(limitPrice) + ' · ' + useLabel;
+        + engPrice(limitPrice, symbol) + ' · ' + useLabel;
       if (tpPrice || slPrice) msg += ' · TP/SL 예약';
       if (filled.some((e) => e.type === 'fill')) msg += ' · 즉시 체결';
     }
@@ -4588,7 +4601,7 @@
     const signed = (res.pnl >= 0 ? '+' : '−') + engUsd(Math.abs(res.pnl));
     payload.message = pos.symbol.split('-')[0] + ' ' + engSide(pos.side) + ' 포지션 '
       + (res.closed_all ? '전량' : Math.round(ratio * 100) + '%')
-      + ' 시장가 종료 @' + engPrice(price) + ' (' + signed + ')';
+      + ' 시장가 종료 @' + engPrice(price, pos.symbol) + ' (' + signed + ')';
     payload.closed = {
       pnl: res.pnl, price: price, qty: res.qty, ratio: ratio, symbol: pos.symbol
     };
@@ -4644,10 +4657,10 @@
     const filled = events.some((e) => e.type === 'close');
     const kind = profit ? '익절' : '손절';
     if (filled) {
-      payload.message = engBase(pos.symbol) + ' 지정가 ' + kind + ' 체결 @' + engPrice(limit);
+      payload.message = engBase(pos.symbol) + ' 지정가 ' + kind + ' 체결 @' + engPrice(limit, pos.symbol);
     } else {
       payload.message = engBase(pos.symbol) + ' ' + engSide(isLong) + ' ' + kind
-        + ' 지정가 @' + engPrice(limit) + ' 등록 (도달 시 자동 종료)';
+        + ' 지정가 @' + engPrice(limit, pos.symbol) + ' 등록 (도달 시 자동 종료)';
     }
     payload.order_id = order.id;
     payload.trigger = { dir: trig, profit: profit, price: limit };
@@ -4678,7 +4691,7 @@
     const sl = slRaw !== null && slRaw > 0 ? slRaw : null;
 
     const liqNow = dynamicLiq(db, pos, prices);
-    const bad = tpslError(pos.side, pos.entry_price, liqNow, tp, sl);
+    const bad = tpslError(pos.side, pos.entry_price, liqNow, tp, sl, pos.symbol);
     if (bad) {
       dbWrite(db);
       return { ok: false, error: bad };
@@ -4688,8 +4701,8 @@
     pos.sl_price = sl;
 
     const parts = [];
-    if (tp !== null) parts.push('TP ' + engPrice(tp));
-    if (sl !== null) parts.push('SL ' + engPrice(sl));
+    if (tp !== null) parts.push('TP ' + engPrice(tp, pos.symbol));
+    if (sl !== null) parts.push('SL ' + engPrice(sl, pos.symbol));
     let msg = engBase(pos.symbol) + ' ' + engSide(pos.side) + ' · '
       + (parts.length ? parts.join(', ') + ' 설정했습니다.' : 'TP/SL 을 해제했습니다.');
 
