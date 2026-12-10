@@ -1889,50 +1889,75 @@
           ? state.tpslDrag.kind : null;
         const tpP = dk === 'tp' ? state.tpslDrag.price : p.tp_price;
         const slP = dk === 'sl' ? state.tpslDrag.price : p.sl_price;
-        if (tpP) tpslLine(p, 'tp', tpP, th.up, dk === 'tp');
+        /* 손실 구간으로 끌어온 TP 는 익절이 아니라 시장가 종료 — 선도 경고색으로 */
+        const tpCol = (dk === 'tp' && tpMarketClose(p, tpP)) ? th.warn : th.up;
+        if (tpP) tpslLine(p, 'tp', tpP, tpCol, dk === 'tp');
         if (slP) tpslLine(p, 'sl', slP, th.down, dk === 'sl');
       });
     }
 
-    /* 드래그 중인 라인 위 — 바꿀 가격과 예상 실현 손익($ · ROE%) */
+    /* 드래그 중인 라인 위 — 바꿀 가격과 예상 실현 손익($ · ROE%)
+       TP 를 진입가 반대쪽(손실·본전)이나 현재가 너머로 끌어오면 놓는 순간
+       시장가로 종료되므로, 붉은 두 줄 배지로 미리 알리고 현재가 기준 손익을 보여 준다. */
     if (state.tpslDrag) {
       const dpos = findPosition(state.tpslDrag.posId);
       const dprice = state.tpslDrag.price;
       if (dpos && inRange(dprice)) {
         const kind = state.tpslDrag.kind;
         const chk = tpslCheck(dpos, kind, dprice);
-        const col = kind === 'tp' ? th.up : th.down;
+        const mkt = kind === 'tp' && tpMarketClose(dpos, dprice);
+        const col = mkt ? th.warn : (kind === 'tp' ? th.up : th.down);
         const head = (kind === 'tp' ? 'TP ' : 'SL ') + fmtAxis(dprice);
         const tail = chk.ok
           ? fmtSignedUsd(chk.est.net) + ' (' + fmtPct(chk.est.roe) + ')'
           : (chk.msg || '위치 확인');
+        const mktEst = mkt ? exitEstimate(dpos, lastPrice() || dprice, false, 1) : null;
+        const mktTail = mkt ? fmtSignedUsd(mktEst.net) + ' (' + fmtPct(mktEst.roe) + ')' : '';
         const ly = Math.round(yOf(dprice)) + 0.5;
         c.font = '700 9.5px "JetBrains Mono", monospace';
         const w1 = c.measureText(head).width;
         c.font = '9.5px "JetBrains Mono", monospace';
-        const w2 = c.measureText(tail).width;
-        const bw = Math.min(g.plotW - 4, w1 + w2 + 20);
+        const w2 = c.measureText(mkt ? head + ' ' + mktTail : tail).width;
+        const w3 = mkt ? c.measureText('놓으면 시장가 즉시 종료').width : 0;
+        const bw = Math.min(g.plotW - 4, Math.max(w1 + w2 + 20, w3 + 14));
         const bx = Math.max(g.padL + 1, g.padL + g.plotW - bw - 2);
-        const bh = 20;
+        const bh = mkt ? 30 : 20;
         let by = ly - 8 - bh - 4;
         if (by < g.priceTop) by = ly + 8 + 4;
         by = Math.max(g.priceTop, Math.min(by, g.priceBottom - bh));
         c.fillStyle = th.bg;
-        c.strokeStyle = alpha(chk.ok ? col : th.warn, 0.95);
+        c.strokeStyle = alpha(mkt || !chk.ok ? th.warn : col, 0.95);
         c.lineWidth = 1;
         c.beginPath();
         if (c.roundRect) c.roundRect(bx, by, bw, bh, 4);
         else c.rect(bx, by, bw, bh);
         c.fill();
+        if (mkt) {
+          /* 붉은/주황 배경 톤 — 놓으면 종료된다는 경고 */
+          c.fillStyle = alpha(col, 0.18);
+          c.beginPath();
+          if (c.roundRect) c.roundRect(bx, by, bw, bh, 4);
+          else c.rect(bx, by, bw, bh);
+          c.fill();
+        }
         c.stroke();
         c.textAlign = 'left';
         c.textBaseline = 'middle';
-        c.fillStyle = col;
-        c.font = '700 9.5px "JetBrains Mono", monospace';
-        c.fillText(head, bx + 5, by + bh / 2);
-        c.fillStyle = chk.ok ? (chk.est.net >= 0 ? th.up : th.down) : th.warn;
-        c.font = '9.5px "JetBrains Mono", monospace';
-        c.fillText(tail, bx + 5 + w1 + 8, by + bh / 2);
+        if (mkt) {
+          c.fillStyle = col;
+          c.font = '700 9.5px "JetBrains Mono", monospace';
+          c.fillText('놓으면 시장가 즉시 종료', bx + 6, by + 10);
+          c.fillStyle = mktEst.net >= 0 ? th.up : th.down;
+          c.font = '700 9px "JetBrains Mono", monospace';
+          c.fillText(head + ' ' + mktTail, bx + 6, by + 22);
+        } else {
+          c.fillStyle = col;
+          c.font = '700 9.5px "JetBrains Mono", monospace';
+          c.fillText(head, bx + 5, by + bh / 2);
+          c.fillStyle = chk.ok ? (chk.est.net >= 0 ? th.up : th.down) : th.warn;
+          c.font = '9.5px "JetBrains Mono", monospace';
+          c.fillText(tail, bx + 5 + w1 + 8, by + bh / 2);
+        }
       }
     }
 
@@ -2158,6 +2183,28 @@
     if (!p) { drawChart(); return; }
     const label = d.kind === 'tp' ? 'TP' : 'SL';
     const price = roundPrice(d.price);
+    if (!d.moved || Math.abs(price - d.from) < 1e-9) { drawChart(); return; }
+
+    /* TP 를 진입가 반대쪽(손실·본전)이나 현재가 너머로 놓으면 익절 주문을 만드는 대신
+       그 자리에서 전량 시장가로 포지션을 끝낸다. */
+    if (d.kind === 'tp' && tpMarketClose(p, price)) {
+      try {
+        const data = await postClose(p.id, 1);
+        if (!data || !data.ok) {
+          drawChart();
+          toast((data && data.error) || '시장가 종료에 실패했어요.', 'err');
+          return;
+        }
+        applyPortfolio(data);
+        toast('TP 드래그로 시장가 즉시 종료됐어요', 'ok');
+        loadMarket();
+      } catch (e) {
+        toast('네트워크 오류로 시장가 종료에 실패했어요.', 'err');
+      }
+      drawChart();
+      return;
+    }
+
     const chk = tpslCheck(p, d.kind, price);
     if (!chk.ok) {
       drawChart();
@@ -2165,7 +2212,6 @@
         + fmtPrice(d.from) + '으로 되돌렸어요.', 'err');
       return;
     }
-    if (!d.moved || Math.abs(price - d.from) < 1e-9) { drawChart(); return; }
     const tp = d.kind === 'tp' ? price : (p.tp_price || 0);
     const sl = d.kind === 'sl' ? price : (p.sl_price || 0);
     try {
@@ -4775,6 +4821,22 @@
   }
 
   /* ── 보유 포지션 TP / SL 시트 ───────────── */
+  /* 현재가 — 시세를 아직 못 받았으면 0 */
+  function lastPrice() {
+    return state.ticker && isFinite(state.ticker.price) ? Number(state.ticker.price) : 0;
+  }
+
+  /* 끌어온 TP 가 익절 주문이 아니라 곧바로 시장가 종료여야 하는 자리인가.
+     롱: 진입가 이하(본전·손실) 또는 현재가 이하,
+     숏: 진입가 이상(본전·손실) 또는 현재가 이상. */
+  function tpMarketClose(p, price) {
+    if (!p || !price) return false;
+    const last = lastPrice();
+    const d = p.side === 'long' ? 1 : -1;
+    if (d > 0 ? price <= p.entry_price : price >= p.entry_price) return true;
+    return last > 0 && (d > 0 ? price <= last : price >= last);
+  }
+
   function tpslCheck(p, kind, price) {
     if (!price) return { ok: false, empty: true, msg: '' };
     const d = p.side === 'long' ? 1 : -1;
@@ -5291,6 +5353,11 @@
     return api('set_tpsl', { position_id: Number(id), tp_price: tp, sl_price: sl });
   }
 
+  /* 차트에서 TP 를 손실 구간으로 끌어 놓았을 때의 전량 시장가 종료 (로컬 엔진) */
+  async function postClose(id, ratio) {
+    return api('close_position', { position_id: Number(id), ratio: ratio == null ? 1 : Number(ratio) });
+  }
+
   /* 테스트 훅 (없으면 무시) */
   window.__okx = {
     state: state, $: $, META: META,
@@ -5307,7 +5374,8 @@
     updateTpslPreview: updateTpslPreview, submitOrder: submitOrder, applyPct: applyPct,
     crossPctText: crossPctText, tpslHandles: tpslHandles, tpslHitTest: tpslHitTest,
     beginTpslDrag: beginTpslDrag, moveTpslDrag: moveTpslDrag, endTpslDrag: endTpslDrag,
-    chartPriceAt: chartPriceAt, postTpsl: postTpsl, roundPrice: roundPrice
+    chartPriceAt: chartPriceAt, postTpsl: postTpsl, roundPrice: roundPrice,
+    lastPrice: lastPrice, tpMarketClose: tpMarketClose, postClose: postClose
   };
 })();
 </script>
